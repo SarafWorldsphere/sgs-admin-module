@@ -44,27 +44,44 @@ function friendlyDbError(error) {
 
 export async function GET(request) {
   const auth = verifyAdminToken(request);
-  if (!auth.valid) return NextResponse.json({ error: auth.error }, { status: 401 });
-
+  if (!auth.valid) {
+    return NextResponse.json({ error: auth.error }, { status: 401 });
+  }
+  
   try {
     const students = await sql`
       SELECT 
-        s.student_id, s.admission_no, s.full_name, s.gender, s.class_id, s.section, s.roll_no,
-        s.student_phone, s.student_email, s.guardian_name, s.guardian_phone, s.guardian_email,
-        s.record_status, s.is_active,
-        c.class_name,
-        p1.full_name AS parent1_name, p1.phone AS parent1_phone, p1.email AS parent1_email,
-        p2.full_name AS parent2_name, p2.phone AS parent2_phone, p2.email AS parent2_email
+        s.student_id,
+        s.admission_no, 
+        s.full_name, 
+        s.class_id, 
+        s.section, 
+        s.roll_no,
+        s.student_phone, 
+        s.student_email,
+        s.guardian_name,
+        s.guardian_phone,
+        s.guardian_email,
+        s.record_status, 
+        s.is_active,
+        c.class_name
       FROM student_master s
       LEFT JOIN class_master c ON c.class_id = s.class_id AND c.tenant_id = s.tenant_id
-      LEFT JOIN parent_student_map psm1 ON s.student_id = psm1.student_id AND psm1.relationship_type = 'parent'
-      LEFT JOIN parent_master p1 ON psm1.parent_id = p1.parent_id
-      LEFT JOIN parent_student_map psm2 ON s.student_id = psm2.student_id AND psm2.relationship_type = 'parent' AND psm2.parent_id != psm1.parent_id
-      LEFT JOIN parent_master p2 ON psm2.parent_id = p2.parent_id
       WHERE s.record_status IS NOT NULL
       ORDER BY s.admission_no
     `;
-    return NextResponse.json(students);
+    
+    // Map empty parent fields so the frontend doesn't crash, using guardian as fallback
+    const mappedStudents = students.map(s => ({
+      ...s,
+      class_name: s.class_name || '-',
+      parent1_name: s.guardian_name || '-', 
+      parent1_phone: s.guardian_phone || '-', 
+      parent1_email: s.guardian_email || '-',
+      parent2_name: '-', parent2_phone: '-', parent2_email: '-'
+    }));
+
+    return NextResponse.json(mappedStudents);
   } catch (error) {
     console.error('🔥 Database error in students API:', error.message);
     return NextResponse.json([], { status: 200 });
@@ -77,61 +94,28 @@ export async function GET(request) {
 
 export async function POST(request) {
   const auth = verifyAdminToken(request);
-  if (!auth.valid) return NextResponse.json({ error: auth.error }, { status: 401 });
+  if (!auth.valid) {
+    return NextResponse.json({ error: auth.error }, { status: 401 });
+  }
 
   try {
     const body = await request.json();
     
-    const studentId = await sql.begin(async (tx) => {
-      // 1. Insert Student (ALWAYS WORKS)
-      const res = await tx`
-        INSERT INTO student_master (
-          admission_no, full_name, gender, class_id, section, roll_no, 
-          student_phone, student_email, guardian_name, guardian_phone, guardian_email,
-          record_status, is_active
-        ) VALUES (
-          ${body.admission_no}, ${body.full_name}, ${body.gender || null}, ${body.class_id || null}, ${body.section || null}, ${body.roll_no || null},
-          ${body.student_phone ? normalizePhone(body.student_phone) : null}, ${body.student_email || null}, 
-          ${body.guardian_name || null}, ${body.guardian_phone ? normalizePhone(body.guardian_phone) : null}, ${body.guardian_email || null},
-          'Active', true
-        ) RETURNING student_id
-      `;
-      
-      const sid = res[0].student_id;
-
-      // 2. Insert Parents (Wrapped in a try/catch so it NEVER breaks the student save)
-      try {
-        const parents = [
-          { name: body.parent1_name, phone: body.parent1_phone, email: body.parent1_email },
-          { name: body.parent2_name, phone: body.parent2_phone, email: body.parent2_email }
-        ];
-
-        for (const p of parents) {
-          if (!p.name || !String(p.name).trim()) continue; // Skip if empty
-          
-          const cleanEmail = p.email && String(p.email).trim() ? String(p.email).trim().toLowerCase() : null;
-          const cleanPhone = p.phone ? normalizePhone(p.phone) : null;
-
-          const parentRes = await tx`
-            INSERT INTO parent_master (full_name, phone, email, record_status, version_no)
-            VALUES (${p.name.trim()}, ${cleanPhone}, ${cleanEmail}, 'Active', 1)
-            RETURNING parent_id
-          `;
-          
-          await tx`
-            INSERT INTO parent_student_map (parent_id, student_id, relationship_type)
-            VALUES (${parentRes[0].parent_id}, ${sid}, 'parent')
-          `;
-        }
-      } catch (parentError) {
-        console.error('⚠️ Parent insertion failed, but student saved:', parentError.message);
-        // Do NOT throw. Let the student save succeed.
-      }
-
-      return sid;
-    });
-
-    return NextResponse.json({ success: true, message: "Student added successfully", id: studentId });
+    const studentResult = await sql`
+      INSERT INTO student_master (
+        admission_no, full_name, class_id, section, roll_no, 
+        student_phone, student_email, 
+        guardian_name, guardian_phone, guardian_email,
+        record_status, is_active
+      ) VALUES (
+        ${body.admission_no}, ${body.full_name}, ${body.class_id}, ${body.section}, ${body.roll_no},
+        ${body.student_phone || null}, ${body.student_email || null}, 
+        ${body.guardian_name || null}, ${body.guardian_phone || null}, ${body.guardian_email || null},
+        'Active', true
+      ) RETURNING student_id
+    `;
+    
+    return NextResponse.json({ success: true, message: "Student added successfully", id: studentResult[0].student_id });
   } catch (error) {
     console.error('🔥 Error adding student:', error.message);
     return NextResponse.json({ error: friendlyDbError(error) }, { status: 500 });
@@ -168,20 +152,20 @@ export async function PUT(request) {
     // Full Update
     await sql.begin(async (tx) => {
       // 1. Update Student (ALWAYS WORKS)
-      const res = await tx`
-        UPDATE student_master SET
-          full_name = ${body.full_name},
-          gender = ${body.gender || null},
-          class_id = ${body.class_id || null},
-          section = ${body.section || null},
-          roll_no = ${body.roll_no || null},
-          student_phone = ${body.student_phone ? normalizePhone(body.student_phone) : null},
-          student_email = ${body.student_email || null},
-          guardian_name = ${body.guardian_name || null},
-          guardian_phone = ${body.guardian_phone ? normalizePhone(body.guardian_phone) : null},
-          guardian_email = ${body.guardian_email || null}
-        WHERE admission_no = ${admission_no} RETURNING student_id
-      `;
+            const updatedRows = await tx`
+              UPDATE student_master SET
+                full_name = ${full_name},
+                class_id = ${class_id || null},
+                section = ${section || null},
+                roll_no = ${roll_no || null},
+                student_phone = ${student_phone ? normalizePhone(student_phone) : null},
+                student_email = ${student_email || null},
+                guardian_name = ${guardian_name || null},
+                guardian_phone = ${guardian_phone ? normalizePhone(guardian_phone) : null},
+                guardian_email = ${guardian_email || null}
+              WHERE admission_no = ${admission_no}
+              RETURNING student_id
+            `;
       if (res.length === 0) throw new Error('Student not found');
       const sid = res[0].student_id;
 
