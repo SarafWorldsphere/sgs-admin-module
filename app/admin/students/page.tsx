@@ -260,8 +260,9 @@ export default function StudentsPage() {
 
   const stats = {
     total: Array.isArray(students) ? students.length : 0,
-    active: Array.isArray(students) ? students.filter(s => s.status === 'Active').length : 0,
-    inactive: Array.isArray(students) ? students.filter(s => s.status === 'Inactive').length : 0,
+    // We use is_active because that is the boolean field in the DB
+    active: Array.isArray(students) ? students.filter(s => s.is_active === true).length : 0,
+    inactive: Array.isArray(students) ? students.filter(s => s.is_active === false).length : 0,
   };
 
   // Build sections for the View modal
