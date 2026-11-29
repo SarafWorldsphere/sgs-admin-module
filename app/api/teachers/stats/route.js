@@ -2,24 +2,22 @@ import { NextResponse } from 'next/server';
 import { sql } from '../../../../lib/db';
 
 // GET /api/teachers/stats
-// Total = not deleted (record_status != 'Deleted')
-// Active = is_active = true (and not deleted)
-// Inactive = is_active = false or NULL (and not deleted)
+//
+// Total    = every teacher on this school's roll
+// Active   = is_active = true
+// Inactive = is_active = false or NULL
+//
+// teacher_master has no record_status — it is one of the tables that uses
+// the boolean is_active instead, and the schema is not uniform about which.
+// Filtering on it threw `column "record_status" does not exist`, so the
+// counts on the Teachers screen came back as an error rather than numbers.
 export async function GET() {
   try {
     const rows = await sql`
-      SELECT 
-        COUNT(*) FILTER (
-          WHERE (record_status IS NULL OR record_status != 'Deleted')
-        ) as total,
-        COUNT(*) FILTER (
-          WHERE (record_status IS NULL OR record_status != 'Deleted')
-            AND is_active = true
-        ) as active,
-        COUNT(*) FILTER (
-          WHERE (record_status IS NULL OR record_status != 'Deleted')
-            AND (is_active = false OR is_active IS NULL)
-        ) as inactive
+      SELECT
+        COUNT(*) as total,
+        COUNT(*) FILTER (WHERE is_active = true) as active,
+        COUNT(*) FILTER (WHERE is_active = false OR is_active IS NULL) as inactive
       FROM teacher_master
     `;
     const stats = rows[0] || { total: 0, active: 0, inactive: 0 };

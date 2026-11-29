@@ -12,24 +12,33 @@ export async function GET(request) {
       return NextResponse.json({ error: 'teacher_id is required' }, { status: 400 });
     }
 
+    // assignment_id and is_active, not map_id and record_status: this table
+    // is the SaaS one and never had those columns. The query failed on every
+    // call, and the catch below turned the failure into an empty 200 — so the
+    // screen said the teacher had no classes instead of saying it broke.
     const rows = await sql`
-      SELECT 
-        map_id,
+      SELECT
+        assignment_id,
         teacher_id,
         class_id,
         section,
         subject_name,
         is_class_teacher,
-        record_status
+        is_active
       FROM teacher_class_subject_map
       WHERE teacher_id = ${teacherId}
-        AND (record_status IS NULL OR record_status = 'Active')
+        AND (is_active IS NULL OR is_active)
       ORDER BY class_id, section, subject_name
     `;
 
     return NextResponse.json(Array.isArray(rows) ? rows : []);
   } catch (error) {
     console.error('Error fetching teacher class map:', error);
-    return NextResponse.json([], { status: 200 });
+    // 500, not an empty 200. "No classes" and "the query broke" are different
+    // answers and the caller cannot tell them apart from [].
+    return NextResponse.json(
+      { error: 'Could not load the teacher class map. Please try again.' },
+      { status: 500 }
+    );
   }
 }

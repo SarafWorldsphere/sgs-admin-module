@@ -1,7 +1,17 @@
 import { NextResponse } from 'next/server';
-import { sql } from '../../../lib/db';
+import { sql, transaction } from '../../../lib/db';
 
 const DEFAULT_ACADEMIC_YEAR = '2026-27';
+
+// `timetable` and `period_master` are the SaaS tables and they have no
+// record_status column — soft delete is not part of this schema; the save
+// below replaces a class-section's week outright. The legacy single-school
+// tables (sgs_timetable, sgs_period_master) do have it, and these queries
+// were written against those, so every read and the insert failed with
+// `column "record_status" does not exist` and the screen showed nothing.
+//
+// The student module reads these same unprefixed tables, so admin and
+// student agree. See docs/timetable-schema.md.
 
 // ============================================================================
 // GET /api/timetable
@@ -33,7 +43,6 @@ export async function GET(request) {
       FROM period_master
       WHERE academic_year = ${academicYear}
         AND schedule_type = 'full'
-        AND (record_status IS NULL OR record_status = 'Active')
       ORDER BY period_no
     `;
 
@@ -55,7 +64,6 @@ export async function GET(request) {
       WHERE academic_year = ${academicYear}
         AND class_id = ${classId}
         AND section = ${section}
-        AND (record_status IS NULL OR record_status = 'Active')
       ORDER BY day_of_week, period_no
     `;
 
@@ -63,9 +71,17 @@ export async function GET(request) {
     let teacherNameById = new Map();
     if (teacherIds.length > 0) {
       const teacherRows = await sql`
-        SELECT teacher_id, full_name
+        SELECT teacher_id::text AS teacher_id, full_name
         FROM teacher_master
-        WHERE teacher_id IN ${sql(teacherIds)}
+        -- Cast both sides: teacher_master.teacher_id is bigint, but
+        -- timetable.teacher_id is text and holds staff codes as well as
+        -- numbers. The student module joins these the same way.
+        --
+        -- ANY(array) rather than IN with a list helper. The sql exported by
+        -- lib/db.js is a wrapper around postgres.js, not postgres.js itself,
+        -- so the helper forms are unavailable: a list passed that way arrives
+        -- as one ordinary bind parameter and the statement fails to parse.
+        WHERE teacher_id::text = ANY(${teacherIds})
       `;
       teacherNameById = new Map(teacherRows.map((t) => [t.teacher_id, t.full_name]));
     }
@@ -232,8 +248,10 @@ export async function PUT(request) {
         FROM timetable t
         LEFT JOIN class_master c ON c.class_id = t.class_id
         WHERE t.academic_year = ${year}
-          AND (t.record_status IS NULL OR t.record_status = 'Active')
-          AND t.teacher_id IN ${sql(teacherIds)}
+          -- ANY(array), not IN with a list helper, for the same reason as
+          -- the teacher-name lookup above. This path only runs once a class
+          -- has saved slots, so it had never been reached.
+          AND t.teacher_id = ANY(${teacherIds})
           AND NOT (t.class_id = ${classId} AND t.section = ${sectionStr})
       `;
 
@@ -275,7 +293,10 @@ export async function PUT(request) {
     }
 
     // ---- Atomic write: replace all rows for this class-section-year ----
-    await sql.begin(async (tx) => {
+    // transaction(), not sql.begin(): `sql` is lib/db.js's wrapper, not the
+    // postgres.js instance, so it has no .begin — saving failed with
+    // `begin is not a function` on every attempt.
+    await transaction(async (tx) => {
       await tx`
         DELETE FROM timetable
         WHERE academic_year = ${year}
@@ -287,12 +308,10 @@ export async function PUT(request) {
         await tx`
           INSERT INTO timetable (
             academic_year, class_id, section,
-            day_of_week, period_no, subject_name, teacher_id,
-            record_status
+            day_of_week, period_no, subject_name, teacher_id
           ) VALUES (
             ${year}, ${classId}, ${sectionStr},
-            ${s.day_of_week}, ${s.period_no}, ${s.subject_name}, ${s.teacher_id},
-            'Active'
+            ${s.day_of_week}, ${s.period_no}, ${s.subject_name}, ${s.teacher_id}
           )
         `;
       }

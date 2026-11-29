@@ -1,112 +1,89 @@
 import { NextResponse } from 'next/server';
-import { Pool } from 'pg';
+import { sql } from '../../../lib/db';
 
-const pool = new Pool({
-  host: process.env.DB_HOST,
-  port: parseInt(process.env.DB_PORT || '5432'),
-  database: process.env.DB_NAME,
-  user: process.env.DB_USER,
-  password: process.env.DB_PASSWORD,
-  ssl: { rejectUnauthorized: false },
-  connectionTimeoutMillis: 10000,
-  idleTimeoutMillis: 30000,
-});
+/**
+ * The next staff or admission code for this school.
+ *
+ * Two things were wrong before and they compounded.
+ *
+ * It read `teacher_id`, which is a bigint primary key, and matched it against
+ * `^T[0-9]+$`. Postgres answered `operator does not exist: bigint ~ unknown`,
+ * a catch swallowed the error, the fallback ran the same broken query, and
+ * the route returned `T001` every single time. The visible staff code lives
+ * in `teacher_code` (T003, T004, T110 …), which is text.
+ *
+ * And it opened its own `pg` Pool from DB_HOST/DB_USER rather than going
+ * through lib/db.js, so it never set `app.tenant_id` — no row-level security,
+ * no school scoping. `teacher_master` has a unique index on
+ * (tenant_id, teacher_code), so a shared sequence across schools is wrong
+ * even when the column is right.
+ *
+ * Together: the first teacher created got T001, and every one after that
+ * failed on the unique index.
+ *
+ * Codes that are not `prefix + digits` — TCH101, TEST-ADM-012 — are ignored
+ * rather than guessed at. They are somebody's own numbering and continuing
+ * the numeric series around them is the only safe reading.
+ */
 
-// Config per ID type
-function getConfigFor(type) {
+function prefixFor(type) {
   switch (type) {
-    case 'teacher':
-      return { prefix: 'T', tableName: 'teacher_master', idColumn: 'teacher_id' };
-    case 'headmaster':
-      return { prefix: 'H', tableName: 'teacher_master', idColumn: 'teacher_id' };
+    case 'teacher':    return 'T';
+    case 'headmaster': return 'H';
     case 'student':
-    default:
-      return { prefix: 'S', tableName: 'student_master', idColumn: 'admission_no' };
+    default:           return 'S';
   }
+}
+
+/**
+ * The highest number already used, for this school, under this prefix.
+ *
+ * Written out per table rather than interpolating a table and column name,
+ * because `sql` from lib/db.js is a wrapper around postgres.js, not
+ * postgres.js itself — it only understands tagged-template calls. The
+ * helper forms (`sql('column')` for an identifier, `sql(array)` for an IN
+ * list) fall through as ordinary bind parameters, which is how a dynamic
+ * version of this query ended up emitting `FROM $3`.
+ */
+async function highestNumber(type, prefix) {
+  const capture = `^${prefix}([0-9]+)$`;
+  const match = `^${prefix}[0-9]+$`;
+
+  const rows = (type === 'teacher' || type === 'headmaster')
+    ? await sql`
+        SELECT max((substring(teacher_code, ${capture}))::bigint) AS max_num
+        FROM teacher_master
+        WHERE teacher_code ~ ${match}
+      `
+    : await sql`
+        SELECT max((substring(admission_no, ${capture}))::bigint) AS max_num
+        FROM student_master
+        WHERE admission_no ~ ${match}
+      `;
+
+  return Number(rows?.[0]?.max_num ?? 0);
 }
 
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const type = searchParams.get('type') || 'student';
-  const { prefix, tableName, idColumn } = getConfigFor(type);
+  const prefix = prefixFor(type);
 
   try {
-    console.log(`🔍 Generating ${type} ID...`);
-    console.log(`📋 Table: ${tableName}, Column: ${idColumn}, Prefix: ${prefix}`);
+    const highest = await highestNumber(type, prefix);
+    const next = (Number.isFinite(highest) ? highest : 0) + 1;
 
-    // Check if table exists
-    const tableCheck = await pool.query(
-      `SELECT EXISTS (
-        SELECT FROM information_schema.tables 
-        WHERE table_name = $1
-      )`,
-      [tableName]
-    );
-
-    if (!tableCheck.rows[0].exists) {
-      console.log(`❌ Table ${tableName} not found`);
-      return NextResponse.json({ id: `${prefix}001` });
-    }
-
-    // ✅ FIX: numeric sort instead of string sort.
-    // Extract the numeric part after the prefix and sort numerically.
-    // This works for T1, T76, T215, S001, S312, etc.
-    // Also includes soft-deleted rows so IDs are never reused.
-    let result;
-    try {
-      result = await pool.query(
-        `SELECT ${idColumn} 
-         FROM ${tableName} 
-         WHERE ${idColumn} ~ $1
-         ORDER BY CAST(SUBSTRING(${idColumn} FROM '^[A-Z]([0-9]+)$') AS BIGINT) DESC NULLS LAST
-         LIMIT 1`,
-        [`^${prefix}[0-9]+$`]
-      );
-    } catch (err) {
-      console.log('⚠️ Numeric sort failed, using fallback:', err.message);
-      // Very defensive fallback: return the first of the top N by string order
-      result = await pool.query(
-        `SELECT ${idColumn} 
-         FROM ${tableName} 
-         WHERE ${idColumn} LIKE $1
-         ORDER BY ${idColumn} DESC 
-         LIMIT 100`,
-        [`${prefix}%`]
-      );
-    }
-
-    let nextNumber = 1;
-    if (result.rows.length > 0) {
-      // Find the true max numeric across the returned rows (in case fallback was used)
-      let maxNum = 0;
-      for (const row of result.rows) {
-        const rawId = row[idColumn];
-        const match = String(rawId).match(new RegExp(`^${prefix}(\\d+)$`));
-        if (match) {
-          const n = parseInt(match[1], 10);
-          if (!isNaN(n) && n > maxNum) maxNum = n;
-        }
-      }
-      if (maxNum > 0) {
-        nextNumber = maxNum + 1;
-        console.log(`📝 Highest ${prefix}-ID found: ${prefix}${maxNum}`);
-        console.log(`📊 Next number: ${nextNumber}`);
-      } else {
-        console.log(`📊 No numeric ${prefix}-IDs found, starting from 1`);
-      }
-    } else {
-      console.log(`📊 No existing IDs found, starting from 1`);
-    }
-
-    const newId = `${prefix}${String(nextNumber).padStart(3, '0')}`;
-    console.log(`✅ Generated ${type} ID: ${newId}`);
-
-    return NextResponse.json({ id: newId });
+    // Three digits keeps T001..T999 aligned; past that it simply grows.
+    return NextResponse.json({ id: `${prefix}${String(next).padStart(3, '0')}` });
   } catch (error) {
-    console.error('❌ Error generating ID:', error);
-    // ✅ FIXED: fallback uses the correct prefix per type (was hardcoded S001)
-    const fallbackId = `${prefix}001`;
-    console.log(`⚠️ Using fallback ID: ${fallbackId}`);
-    return NextResponse.json({ id: fallbackId });
+    console.error(`Error generating ${type} ID:`, error);
+    // No fallback code. Returning `${prefix}001` here is what produced the
+    // collisions: it looks like an answer, and the unique index rejects it
+    // the moment that code already exists. A failure the form can show is
+    // better than an ID that cannot be saved.
+    return NextResponse.json(
+      { error: 'Could not generate an ID. Please try again.' },
+      { status: 500 }
+    );
   }
 }
