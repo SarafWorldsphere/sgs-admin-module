@@ -115,9 +115,9 @@ async function replaceTeacherClassMap(tx, teacherId, rows) {
   for (const r of rows) {
     await tx`
       INSERT INTO teacher_class_subject_map
-        (teacher_id, class_id, section, subject_name, is_class_teacher, record_status)
+        (teacher_id, class_id, section, subject_name, is_class_teacher, is_active)
       VALUES
-        (${teacherId}, ${r.class_id}, ${r.section}, ${r.subject_name}, ${r.is_class_teacher}, 'Active')
+        (${teacherId}, ${r.class_id}, ${r.section}, ${r.subject_name}, ${r.is_class_teacher}, true)
     `;
   }
 }
@@ -140,7 +140,10 @@ export async function GET(request) {
   try {
       const teachers = await sql`
         SELECT 
-          t.teacher_id, t.full_name, t.email, t.phone, t.is_active
+          -- email_id, not email: selecting a column that does not exist threw
+          -- and the Teachers screen came back empty on a school with a dozen
+          -- teachers on the roll.
+          t.teacher_id, t.full_name, t.email_id AS email, t.phone, t.is_active
         FROM teacher_master t
         ORDER BY t.teacher_id
       `;
@@ -149,7 +152,8 @@ export async function GET(request) {
     const mapRows = await sql`
       SELECT teacher_id, class_id, section, subject_name, is_class_teacher
       FROM teacher_class_subject_map
-      WHERE (record_status IS NULL OR record_status != 'Deleted')
+      -- is_active, not record_status: this table has no such column.
+      WHERE (is_active IS NULL OR is_active)
       ORDER BY teacher_id, class_id, section, subject_name
     `;
 
