@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { sql } from '../../../lib/db';
+import { sql, transaction } from '../../../lib/db';
 import { verifyAdminToken } from '../../../lib/auth-verify'; // ✅ Import helper
 
 // ---- Helpers -----------------------------------------------------------
@@ -261,12 +261,18 @@ export async function POST(request) {
       );
     }
 
-    const dupeId = await sql`
-      SELECT teacher_id FROM teacher_master WHERE teacher_id = ${teacher_id}
+    // The form's "Teacher ID" is the staff code (T127), and it belongs in
+    // teacher_code. teacher_master.teacher_id is a bigint the database
+    // generates. Comparing a code against it used to send 'T127' to a bigint
+    // column, and the insert named four columns this table does not have, so
+    // adding a teacher failed outright.
+    const teacherCode = String(teacher_id).trim();
+    const dupeCode = await sql`
+      SELECT teacher_code FROM teacher_master WHERE teacher_code = ${teacherCode}
     `;
-    if (dupeId.length > 0) {
+    if (dupeCode.length > 0) {
       return NextResponse.json(
-        { error: `Teacher ID ${teacher_id} already exists. Please use a different ID.` },
+        { error: `Teacher ID ${teacherCode} already exists. Please use a different ID.` },
         { status: 400 }
       );
     }
@@ -308,24 +314,30 @@ export async function POST(request) {
       }
     }
 
-    const subjectsArray = toSubjectsArray(subjects);
     const mapRows = normalizeClassMap(class_map);
 
-    const result = await sql.begin(async (tx) => {
+    // Four fields the form sends have nowhere to go on this table:
+    //   qualification      no column anywhere — collected and dropped
+    //   is_class_teacher   lives per class on teacher_class_subject_map
+    //   subjects           superseded by that map's subject_name per class
+    //   record_status      this table uses the boolean is_active
+    // transaction(), not sql.begin: `sql` is lib/db.js's wrapper and has no
+    // .begin, so the create threw before reaching the database at all.
+    const result = await transaction(async (tx) => {
       const inserted = await tx`
         INSERT INTO teacher_master (
-          teacher_id, full_name, subject_name, qualification, class_id,
-          section_1, section_2, role, is_class_teacher,
-          subjects, phone, email_id, is_active, record_status
+          teacher_code, full_name, subject_name, class_id,
+          section_1, section_2, role, phone, email_id, is_active
         ) VALUES (
-          ${teacher_id}, ${name}, ${subject || null}, ${qualification || null}, ${classIdValue},
-          ${section_1 || null}, ${section_2 || null}, ${role || 'Teacher'}, ${is_class_teacher || false},
-          ${subjectsArray}, ${normalizedPhone}, ${email}, ${status === 'Active'}, 'Active'
+          ${teacherCode}, ${name}, ${subject || null}, ${classIdValue},
+          ${section_1 || null}, ${section_2 || null}, ${role || 'Teacher'},
+          ${normalizedPhone}, ${email}, ${status === 'Active'}
         ) RETURNING *
       `;
 
+      // The map keys on the generated bigint, not the staff code.
       if (mapRows !== null) {
-        await replaceTeacherClassMap(tx, teacher_id, mapRows);
+        await replaceTeacherClassMap(tx, inserted[0].teacher_id, mapRows);
       }
 
       return inserted[0];
@@ -432,21 +444,21 @@ export async function PUT(request) {
       }
     }
 
-    const subjectsArray = toSubjectsArray(subjects);
     const mapRows = normalizeClassMap(class_map);
 
-    const result = await sql.begin(async (tx) => {
+    // Same four columns as the create: qualification has no home on this
+    // table, is_class_teacher and subjects live per class on the map, and
+    // soft delete here is is_active. transaction() because `sql` is a
+    // wrapper with no .begin.
+    const result = await transaction(async (tx) => {
       const updated = await tx`
         UPDATE teacher_master SET
           full_name = ${name},
           subject_name = ${subject || null},
-          qualification = ${qualification || null},
           class_id = ${classIdValue},
           section_1 = ${section_1 || null},
           section_2 = ${section_2 || null},
           role = ${role || 'Teacher'},
-          is_class_teacher = ${is_class_teacher || false},
-          subjects = ${subjectsArray},
           phone = ${normalizedPhone},
           email_id = ${email},
           is_active = ${status === 'Active'}
