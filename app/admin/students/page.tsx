@@ -260,8 +260,8 @@ export default function StudentsPage() {
 
   const stats = {
   total: Array.isArray(students) ? students.length : 0,
-  active: Array.isArray(students) ? students.filter(s => s.is_active === true).length : 0,
-  inactive: Array.isArray(students) ? students.filter(s => s.is_active === false).length : 0,
+  active: Array.isArray(students) ? students.filter(s => s.record_status === 'Active').length : 0,
+  inactive: Array.isArray(students) ? students.filter(s => s.record_status === 'Inactive').length : 0,
   deleted: Array.isArray(students) ? students.filter(s => s.record_status === 'Deleted').length : 0,
 };
 
