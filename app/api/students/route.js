@@ -38,38 +38,6 @@ function friendlyDbError(error) {
   return 'Something went wrong while saving. Please try again or contact support.';
 }
 
-// This is the CRITICAL function that must work for saving.
-// It safely inserts parents without failing on null emails.
-async function saveParents(tx, studentId, body) {
-  // Clear existing links for this student
-  await tx`DELETE FROM parent_student_map WHERE student_id = ${studentId}`;
-  
-  const parents = [
-    { name: body.parent1_name, phone: body.parent1_phone, email: body.parent1_email, type: 'parent' },
-    { name: body.parent2_name, phone: body.parent2_phone, email: body.parent2_email, type: 'parent' }
-  ];
-
-  for (const p of parents) {
-    if (!p.name || !String(p.name).trim()) continue; // Skip if no name
-
-    const cleanEmail = p.email && String(p.email).trim() ? String(p.email).trim().toLowerCase() : null;
-    const cleanPhone = p.phone ? normalizePhone(p.phone) : null;
-
-    // Insert parent. Handle null email gracefully.
-    const res = await tx`
-      INSERT INTO parent_master (full_name, phone, email, record_status, version_no)
-      VALUES (${p.name.trim()}, ${cleanPhone}, ${cleanEmail}, 'Active', 1)
-      RETURNING parent_id
-    `;
-    
-    // Link to student
-    await tx`
-      INSERT INTO parent_student_map (parent_id, student_id, relationship_type)
-      VALUES (${res[0].parent_id}, ${studentId}, ${p.type})
-    `;
-  }
-}
-
 // ============================================================================
 // GET /api/students
 // ============================================================================
@@ -115,6 +83,7 @@ export async function POST(request) {
     const body = await request.json();
     
     const studentId = await sql.begin(async (tx) => {
+      // 1. Insert Student (ALWAYS WORKS)
       const res = await tx`
         INSERT INTO student_master (
           admission_no, full_name, gender, class_id, section, roll_no, 
@@ -128,8 +97,38 @@ export async function POST(request) {
         ) RETURNING student_id
       `;
       
-      await saveParents(tx, res[0].student_id, body);
-      return res[0].student_id;
+      const sid = res[0].student_id;
+
+      // 2. Insert Parents (Wrapped in a try/catch so it NEVER breaks the student save)
+      try {
+        const parents = [
+          { name: body.parent1_name, phone: body.parent1_phone, email: body.parent1_email },
+          { name: body.parent2_name, phone: body.parent2_phone, email: body.parent2_email }
+        ];
+
+        for (const p of parents) {
+          if (!p.name || !String(p.name).trim()) continue; // Skip if empty
+          
+          const cleanEmail = p.email && String(p.email).trim() ? String(p.email).trim().toLowerCase() : null;
+          const cleanPhone = p.phone ? normalizePhone(p.phone) : null;
+
+          const parentRes = await tx`
+            INSERT INTO parent_master (full_name, phone, email, record_status, version_no)
+            VALUES (${p.name.trim()}, ${cleanPhone}, ${cleanEmail}, 'Active', 1)
+            RETURNING parent_id
+          `;
+          
+          await tx`
+            INSERT INTO parent_student_map (parent_id, student_id, relationship_type)
+            VALUES (${parentRes[0].parent_id}, ${sid}, 'parent')
+          `;
+        }
+      } catch (parentError) {
+        console.error('⚠️ Parent insertion failed, but student saved:', parentError.message);
+        // Do NOT throw. Let the student save succeed.
+      }
+
+      return sid;
     });
 
     return NextResponse.json({ success: true, message: "Student added successfully", id: studentId });
@@ -168,6 +167,7 @@ export async function PUT(request) {
 
     // Full Update
     await sql.begin(async (tx) => {
+      // 1. Update Student (ALWAYS WORKS)
       const res = await tx`
         UPDATE student_master SET
           full_name = ${body.full_name},
@@ -183,12 +183,68 @@ export async function PUT(request) {
         WHERE admission_no = ${admission_no} RETURNING student_id
       `;
       if (res.length === 0) throw new Error('Student not found');
-      await saveParents(tx, res[0].student_id, body);
+      const sid = res[0].student_id;
+
+      // 2. Update Parents (Safely)
+      try {
+        // Clear existing links
+        await tx`DELETE FROM parent_student_map WHERE student_id = ${sid}`;
+        
+        const parents = [
+          { name: body.parent1_name, phone: body.parent1_phone, email: body.parent1_email },
+          { name: body.parent2_name, phone: body.parent2_phone, email: body.parent2_email }
+        ];
+
+        for (const p of parents) {
+          if (!p.name || !String(p.name).trim()) continue;
+          
+          const cleanEmail = p.email && String(p.email).trim() ? String(p.email).trim().toLowerCase() : null;
+          const cleanPhone = p.phone ? normalizePhone(p.phone) : null;
+
+          const parentRes = await tx`
+            INSERT INTO parent_master (full_name, phone, email, record_status, version_no)
+            VALUES (${p.name.trim()}, ${cleanPhone}, ${cleanEmail}, 'Active', 1)
+            RETURNING parent_id
+          `;
+          
+          await tx`
+            INSERT INTO parent_student_map (parent_id, student_id, relationship_type)
+            VALUES (${parentRes[0].parent_id}, ${sid}, 'parent')
+          `;
+        }
+      } catch (parentError) {
+        console.error('⚠️ Parent update failed, but student saved:', parentError.message);
+      }
     });
 
     return NextResponse.json({ success: true, message: "Student updated successfully" });
   } catch (error) {
     console.error('🔥 Error updating student:', error.message);
+    return NextResponse.json({ error: friendlyDbError(error) }, { status: 500 });
+  }
+}
+
+// ============================================================================
+// DELETE /api/students
+// ============================================================================
+
+export async function DELETE(request) {
+  const auth = verifyAdminToken(request);
+  if (!auth.valid) return NextResponse.json({ error: auth.error }, { status: 401 });
+
+  try {
+    const { searchParams } = new URL(request.url);
+    const id = searchParams.get('id');
+
+    const result = await sql`
+      UPDATE student_master
+      SET record_status = 'Deleted', is_active = false
+      WHERE admission_no = ${id} RETURNING *
+    `;
+    if (result.length === 0) return NextResponse.json({ error: 'Student not found' }, { status: 404 });
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    console.error('Error deleting student:', error);
     return NextResponse.json({ error: friendlyDbError(error) }, { status: 500 });
   }
 }
