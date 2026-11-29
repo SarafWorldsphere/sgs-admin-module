@@ -115,155 +115,134 @@ async function reconcileParents(tx, studentId, parents) {
   return parentRefs.length;
 }
 
+// Helper to save parents
+async function saveParents(tx, studentId, body) {
+  // Clear existing parents (for update)
+  await tx`DELETE FROM parent_student_map WHERE student_id = ${studentId}`;
+  
+  const parents = [
+    { name: body.parent1_name, phone: body.parent1_phone, email: body.parent1_email, type: 'Father' },
+    { name: body.parent2_name, phone: body.parent2_phone, email: body.parent2_email, type: 'Mother' }
+  ];
+
+  for (const p of parents) {
+    if (!p.name) continue;
+    const res = await tx`
+      INSERT INTO parent_master (full_name, phone, email, record_status, version_no)
+      VALUES (${p.name}, ${p.phone || null}, ${p.email || null}, 'Active', 1)
+      ON CONFLICT (email) DO UPDATE SET full_name = EXCLUDED.full_name, phone = EXCLUDED.phone
+      RETURNING parent_id
+    `;
+    await tx`
+      INSERT INTO parent_student_map (parent_id, student_id, relationship_type)
+      VALUES (${res[0].parent_id}, ${studentId}, ${p.type})
+    `;
+  }
+}
+
 // ============================================================================
 // GET /api/students
 // ============================================================================
 
 export async function GET(request) {
   const auth = verifyAdminToken(request);
-  if (!auth.valid) {
-    return NextResponse.json({ error: auth.error }, { status: 401 });
-  }
-  
+  if (!auth.valid) return NextResponse.json({ error: auth.error }, { status: 401 });
+
   try {
     const students = await sql`
       SELECT 
-        s.student_id,
-        s.admission_no, 
-        s.full_name, 
-        s.class_id, 
-        s.section, 
-        s.roll_no,
-        s.student_phone, 
-        s.student_email,
-        s.guardian_name,
-        s.guardian_phone,
-        s.guardian_email,
-        s.record_status, 
-        s.is_active,
-        c.class_name
+        s.student_id, s.admission_no, s.full_name, s.gender, s.class_id, s.section, s.roll_no,
+        s.student_phone, s.student_email, s.guardian_name, s.guardian_phone, s.guardian_email,
+        s.record_status, s.is_active,
+        c.class_name,
+        -- Get Parent 1
+        p1.full_name AS parent1_name, p1.phone AS parent1_phone, p1.email AS parent1_email,
+        -- Get Parent 2
+        p2.full_name AS parent2_name, p2.phone AS parent2_phone, p2.email AS parent2_email
       FROM student_master s
       LEFT JOIN class_master c ON c.class_id = s.class_id AND c.tenant_id = s.tenant_id
+      LEFT JOIN parent_student_map psm1 ON s.student_id = psm1.student_id AND psm1.relationship_type = 'Father'
+      LEFT JOIN parent_master p1 ON psm1.parent_id = p1.parent_id
+      LEFT JOIN parent_student_map psm2 ON s.student_id = psm2.student_id AND psm2.relationship_type = 'Mother'
+      LEFT JOIN parent_master p2 ON psm2.parent_id = p2.parent_id
       WHERE s.record_status IS NOT NULL
       ORDER BY s.admission_no
     `;
-    
-    // Map empty parent fields so the frontend doesn't crash, using guardian as fallback
-    const mappedStudents = students.map(s => ({
-      ...s,
-      class_name: s.class_name || '-',
-      parent1_name: s.guardian_name || '-', 
-      parent1_phone: s.guardian_phone || '-', 
-      parent1_email: s.guardian_email || '-',
-      parent2_name: '-', parent2_phone: '-', parent2_email: '-'
-    }));
 
-    return NextResponse.json(mappedStudents);
+    return NextResponse.json(students);
   } catch (error) {
     console.error('🔥 Database error in students API:', error.message);
     return NextResponse.json([], { status: 200 });
   }
 }
 
+// POST (Add)
 export async function POST(request) {
   const auth = verifyAdminToken(request);
-  if (!auth.valid) {
-    return NextResponse.json({ error: auth.error }, { status: 401 });
-  }
+  if (!auth.valid) return NextResponse.json({ error: auth.error }, { status: 401 });
 
   try {
     const body = await request.json();
     
-    const studentResult = await sql`
-      INSERT INTO student_master (
-        admission_no, full_name, class_id, section, roll_no, 
-        student_phone, student_email, 
-        guardian_name, guardian_phone, guardian_email,
-        record_status, is_active
-      ) VALUES (
-        ${body.admission_no}, ${body.full_name}, ${body.class_id}, ${body.section}, ${body.roll_no},
-        ${body.student_phone || null}, ${body.student_email || null}, 
-        ${body.guardian_name || null}, ${body.guardian_phone || null}, ${body.guardian_email || null},
-        'Active', true
-      ) RETURNING student_id
-    `;
-    
-    return NextResponse.json({ success: true, message: "Student added successfully", id: studentResult[0].student_id });
+    const studentResult = await sql.begin(async (tx) => {
+      const res = await tx`
+        INSERT INTO student_master (
+          admission_no, full_name, gender, class_id, section, roll_no, 
+          student_phone, student_email, guardian_name, guardian_phone, guardian_email,
+          record_status, is_active
+        ) VALUES (
+          ${body.admission_no}, ${body.full_name}, ${body.gender}, ${body.class_id}, ${body.section}, ${body.roll_no},
+          ${body.student_phone || null}, ${body.student_email || null}, 
+          ${body.guardian_name || null}, ${body.guardian_phone || null}, ${body.guardian_email || null},
+          'Active', true
+        ) RETURNING student_id
+      `;
+      
+      // Save parents using the helper
+      await saveParents(tx, res[0].student_id, body);
+      
+      return res[0].student_id;
+    });
+
+    return NextResponse.json({ success: true, message: "Student added successfully", id: studentResult });
   } catch (error) {
     console.error('🔥 Error adding student:', error.message);
     return NextResponse.json({ error: friendlyDbError(error) }, { status: 500 });
   }
 }
 
-// ============================================================================
-// PUT /api/students
-// ============================================================================
-
+// PUT (Update)
 export async function PUT(request) {
-  // ✅ Verify token first
   const auth = verifyAdminToken(request);
-  if (!auth.valid) {
-    return NextResponse.json({ error: auth.error }, { status: 401 });
-  }
+  if (!auth.valid) return NextResponse.json({ error: auth.error }, { status: 401 });
 
   try {
     const body = await request.json();
-    const { admission_no, status } = body;
-
-    if (!admission_no) {
-      return NextResponse.json({ error: 'Student ID is required' }, { status: 400 });
-    }
-
-    // STATUS-ONLY TOGGLE — keeps is_active and record_status in sync
-    if (status !== undefined && !body.full_name) {
-      const newStatus = status === 'Active' ? 'Active' : 'Inactive';
-      const newIsActive = newStatus === 'Active';
-      const result = await sql`
-        UPDATE student_master
-        SET record_status = ${newStatus},
-            is_active = ${newIsActive}
-        WHERE admission_no = ${admission_no}
-        RETURNING *
+    
+    await sql.begin(async (tx) => {
+      // Update Student
+      const res = await tx`
+        UPDATE student_master SET
+          full_name = ${body.full_name},
+          gender = ${body.gender},
+          class_id = ${body.class_id},
+          section = ${body.section},
+          roll_no = ${body.roll_no},
+          student_phone = ${body.student_phone || null},
+          student_email = ${body.student_email || null},
+          guardian_name = ${body.guardian_name || null},
+          guardian_phone = ${body.guardian_phone || null},
+          guardian_email = ${body.guardian_email || null}
+        WHERE admission_no = ${body.admission_no}
+        RETURNING student_id
       `;
-      if (result.length === 0) {
-        return NextResponse.json({ error: 'Student not found' }, { status: 404 });
+      
+      if (res.length > 0) {
+        await saveParents(tx, res[0].student_id, body);
+      } else {
+        throw new Error('Student not found');
       }
-      return NextResponse.json({ success: true, student: result[0] });
-    }
-
-    // FULL UPDATE (Uses ONLY the columns that exist in the new Saraswati schema)
-    const {
-      full_name, class_id, section, roll_no,
-      student_phone, student_email,
-      guardian_name, guardian_phone, guardian_email,
-    } = body;
-
-    // Validate Email
-    if (student_email && !isGmailEmail(student_email)) {
-      return NextResponse.json({ error: 'Student email must be a valid email address.' }, { status: 400 });
-    }
-    if (guardian_email && !isGmailEmail(guardian_email)) {
-      return NextResponse.json({ error: 'Guardian email must be a valid email address.' }, { status: 400 });
-    }
-
-    const result = await sql`
-      UPDATE student_master SET
-        full_name = ${full_name},
-        class_id = ${class_id || null},
-        section = ${section || null},
-        roll_no = ${roll_no || null},
-        student_phone = ${student_phone ? normalizePhone(student_phone) : null},
-        student_email = ${student_email || null},
-        guardian_name = ${guardian_name || null},
-        guardian_phone = ${guardian_phone ? normalizePhone(guardian_phone) : null},
-        guardian_email = ${guardian_email || null}
-      WHERE admission_no = ${admission_no}
-      RETURNING student_id
-    `;
-
-    if (result.length === 0) {
-      return NextResponse.json({ error: 'Student not found' }, { status: 404 });
-    }
+    });
 
     return NextResponse.json({ success: true, message: "Student updated successfully" });
   } catch (error) {
