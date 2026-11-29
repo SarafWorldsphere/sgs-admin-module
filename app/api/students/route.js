@@ -231,99 +231,46 @@ export async function PUT(request) {
       return NextResponse.json({ success: true, student: result[0] });
     }
 
-    // FULL UPDATE
-          const updatedRows = await tx`
-            UPDATE student_master SET
-              full_name = ${full_name},
-              class_id = ${class_id || null},
-              section = ${section || null},
-              roll_no = ${roll_no || null},
-              student_phone = ${student_phone ? normalizePhone(student_phone) : null},
-              student_email = ${student_email || null},
-              guardian_name = ${guardian_name || null},
-              guardian_phone = ${guardian_phone ? normalizePhone(guardian_phone) : null},
-              guardian_email = ${guardian_email || null}
-          WHERE admission_no = ${admission_no}
-          RETURNING student_id
-        `;
-    if (class_id) {
-      const classCheck = await sql`
-        SELECT class_id FROM class_master
-        WHERE class_id = ${class_id} AND record_status = 'Active'
-      `;
-      if (classCheck.length === 0) {
-        return NextResponse.json({ error: `Class ID ${class_id} does not exist.` }, { status: 400 });
-      }
-    }
+    // FULL UPDATE (Uses ONLY the columns that exist in the new Saraswati schema)
+    const {
+      full_name, class_id, section, roll_no,
+      student_phone, student_email,
+      guardian_name, guardian_phone, guardian_email,
+    } = body;
 
+    // Validate Email
     if (student_email && !isGmailEmail(student_email)) {
-      return NextResponse.json({ error: 'Student email must be a @gmail.com address.' }, { status: 400 });
+      return NextResponse.json({ error: 'Student email must be a valid email address.' }, { status: 400 });
     }
     if (guardian_email && !isGmailEmail(guardian_email)) {
-      return NextResponse.json({ error: 'Guardian email must be a @gmail.com address.' }, { status: 400 });
+      return NextResponse.json({ error: 'Guardian email must be a valid email address.' }, { status: 400 });
     }
 
-    if (student_email && String(student_email).trim()) {
-      const dupe = await sql`
-        SELECT admission_no, full_name
-        FROM student_master
-        WHERE LOWER(student_email) = LOWER(${String(student_email).trim()})
-          AND admission_no != ${admission_no}
-          AND record_status IN ('Active', 'Inactive')
-        LIMIT 1
-      `;
-      if (dupe.length > 0) {
-        return NextResponse.json(
-          { error: `This student email is already used by ${dupe[0].admission_no}${dupe[0].full_name ? ` (${dupe[0].full_name})` : ''}. Each student must have a unique email.` },
-          { status: 400 }
-        );
-      }
-    }
+    const result = await sql`
+      UPDATE student_master SET
+        full_name = ${full_name},
+        class_id = ${class_id || null},
+        section = ${section || null},
+        roll_no = ${roll_no || null},
+        student_phone = ${student_phone ? normalizePhone(student_phone) : null},
+        student_email = ${student_email || null},
+        guardian_name = ${guardian_name || null},
+        guardian_phone = ${guardian_phone ? normalizePhone(guardian_phone) : null},
+        guardian_email = ${guardian_email || null}
+      WHERE admission_no = ${admission_no}
+      RETURNING student_id
+    `;
 
-    const parents = buildParentsFromPayload(body);
-
-    const result = await sql.begin(async (tx) => {
-      const updatedRows = await tx`
-        UPDATE student_master SET
-          full_name = ${full_name},
-          class_id = ${class_id || null},
-          section = ${section || null},
-          roll_no = ${roll_no || null},
-          parent1_name = ${parent1_name || null},
-          parent1_phone = ${parent1_phone ? normalizePhone(parent1_phone) : null},
-          parent1_email = ${parent1_email || null},
-          parent2_name = ${parent2_name || null},
-          parent2_phone = ${parent2_phone ? normalizePhone(parent2_phone) : null},
-          parent2_email = ${parent2_email || null},
-          student_phone = ${student_phone ? normalizePhone(student_phone) : null},
-          student_email = ${student_email || null},
-          guardian_name = ${guardian_name || null},
-          guardian_phone = ${guardian_phone ? normalizePhone(guardian_phone) : null},
-          guardian_email = ${guardian_email || null}
-        WHERE admission_no = ${admission_no}
-        RETURNING student_id
-      `;
-
-      if (updatedRows.length === 0) {
-        throw new Error('Student not found');
-      }
-
-      const studentId = updatedRows[0].student_id;
-      const parentCount = await reconcileParents(tx, studentId, parents);
-
-      return { parentCount };
-    });
-
-    return NextResponse.json({ success: true, parentsLinked: result.parentCount });
-  } catch (error) {
-    console.error('Error updating student:', error);
-    if (error.message === 'Student not found') {
+    if (result.length === 0) {
       return NextResponse.json({ error: 'Student not found' }, { status: 404 });
     }
+
+    return NextResponse.json({ success: true, message: "Student updated successfully" });
+  } catch (error) {
+    console.error('🔥 Error updating student:', error.message);
     return NextResponse.json({ error: friendlyDbError(error) }, { status: 500 });
   }
 }
-
 // ============================================================================
 // DELETE /api/students
 // ============================================================================
