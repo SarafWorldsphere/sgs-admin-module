@@ -38,6 +38,50 @@ function friendlyDbError(error) {
   return 'Something went wrong while saving. Please try again or contact support.';
 }
 
+// Helper to save parents to parent_master and parent_student_map
+async function saveParentsToNormalizedTables(tx, studentId, body) {
+  // Clear existing links for this student (for updates)
+  await tx`DELETE FROM parent_student_map WHERE student_id = ${studentId}`;
+
+  const parents = [
+    { name: body.parent1_name, phone: body.parent1_phone, email: body.parent1_email },
+    { name: body.parent2_name, phone: body.parent2_phone, email: body.parent2_email }
+  ];
+
+  for (const p of parents) {
+    if (!p.name || !String(p.name).trim()) continue;
+
+    const cleanEmail = p.email && String(p.email).trim() ? String(p.email).trim().toLowerCase() : null;
+    const cleanPhone = p.phone ? normalizePhone(p.phone) : null;
+
+    // Try to find an existing parent by email to avoid duplicates
+    let parentId;
+    if (cleanEmail) {
+      const existing = await tx`SELECT parent_id FROM parent_master WHERE email = ${cleanEmail} LIMIT 1`;
+      if (existing.length > 0) {
+        parentId = existing[0].parent_id;
+        await tx`UPDATE parent_master SET full_name = ${p.name.trim()}, phone = COALESCE(${cleanPhone}, phone) WHERE parent_id = ${parentId}`;
+      }
+    }
+
+    // If not found, insert a new parent
+    if (!parentId) {
+      const inserted = await tx`
+        INSERT INTO parent_master (full_name, email, phone)
+        VALUES (${p.name.trim()}, ${cleanEmail}, ${cleanPhone})
+        RETURNING parent_id
+      `;
+      parentId = inserted[0].parent_id;
+    }
+
+    // Link parent to student
+    await tx`
+      INSERT INTO parent_student_map (parent_id, student_id, relationship_type)
+      VALUES (${parentId}, ${studentId}, 'parent')
+    `;
+  }
+}
+
 // ============================================================================
 // GET /api/students
 // ============================================================================
@@ -62,23 +106,24 @@ export async function GET(request) {
         s.guardian_email,
         s.record_status, 
         s.is_active,
-        c.class_name
+        c.class_name,
+        p1.full_name AS parent1_name, 
+        p1.phone AS parent1_phone, 
+        p1.email AS parent1_email,
+        p2.full_name AS parent2_name, 
+        p2.phone AS parent2_phone, 
+        p2.email AS parent2_email
       FROM student_master s
       LEFT JOIN class_master c ON c.class_id = s.class_id AND c.tenant_id = s.tenant_id
+      LEFT JOIN parent_student_map psm1 ON s.student_id = psm1.student_id AND psm1.relationship_type = 'parent'
+      LEFT JOIN parent_master p1 ON psm1.parent_id = p1.parent_id
+      LEFT JOIN parent_student_map psm2 ON s.student_id = psm2.student_id AND psm2.relationship_type = 'parent' AND psm2.parent_id != psm1.parent_id
+      LEFT JOIN parent_master p2 ON psm2.parent_id = p2.parent_id
       WHERE s.record_status IS NOT NULL
       ORDER BY s.admission_no
     `;
     
-    const mappedStudents = students.map(s => ({
-      ...s,
-      class_name: s.class_name || '-',
-      parent1_name: s.guardian_name || '-', 
-      parent1_phone: s.guardian_phone || '-', 
-      parent1_email: s.guardian_email || '-',
-      parent2_name: '-', parent2_phone: '-', parent2_email: '-'
-    }));
-
-    return NextResponse.json(mappedStudents);
+    return NextResponse.json(students);
   } catch (error) {
     console.error('🔥 Database error in students API:', error.message);
     return NextResponse.json([], { status: 200 });
@@ -96,21 +141,34 @@ export async function POST(request) {
   try {
     const body = await request.json();
     
-    const studentResult = await sql`
-      INSERT INTO student_master (
-        admission_no, full_name, class_id, section, roll_no, 
-        student_phone, student_email, 
-        guardian_name, guardian_phone, guardian_email,
-        record_status, is_active
-      ) VALUES (
-        ${body.admission_no}, ${body.full_name}, ${body.class_id}, ${body.section}, ${body.roll_no},
-        ${body.student_phone || null}, ${body.student_email || null}, 
-        ${body.parent1_name || null}, ${body.parent1_phone || null}, ${body.parent1_email || null},
-        'Active', true
-      ) RETURNING student_id
-    `;
+    const studentId = await sql.begin(async (tx) => {
+      const result = await tx`
+        INSERT INTO student_master (
+          admission_no, full_name, class_id, section, roll_no, 
+          student_phone, student_email, 
+          guardian_name, guardian_phone, guardian_email,
+          record_status, is_active
+        ) VALUES (
+          ${body.admission_no}, ${body.full_name}, ${body.class_id}, ${body.section}, ${body.roll_no},
+          ${body.student_phone || null}, ${body.student_email || null}, 
+          ${body.guardian_name || null}, ${body.guardian_phone || null}, ${body.guardian_email || null},
+          'Active', true
+        ) RETURNING student_id
+      `;
+      
+      const sid = result[0].student_id;
+
+      // TRY to save parents to parent_master safely. If it fails, the student still saves.
+      try {
+        await saveParentsToNormalizedTables(tx, sid, body);
+      } catch (parentError) {
+        console.error('⚠️ Parent save failed, but student saved:', parentError.message);
+      }
+
+      return sid;
+    });
     
-    return NextResponse.json({ success: true, message: "Student added successfully", id: studentResult[0].student_id });
+    return NextResponse.json({ success: true, message: "Student added successfully", id: studentId });
   } catch (error) {
     console.error('🔥 Error adding student:', error.message);
     return NextResponse.json({ error: friendlyDbError(error) }, { status: 500 });
@@ -145,21 +203,33 @@ export async function PUT(request) {
     }
 
     // Full Update
-    const result = await sql`
-      UPDATE student_master SET
-        full_name = ${body.full_name},
-        class_id = ${body.class_id || null},
-        section = ${body.section || null},
-        roll_no = ${body.roll_no || null},
-        student_phone = ${body.student_phone ? normalizePhone(body.student_phone) : null},
-        student_email = ${body.student_email || null},
-        guardian_name = ${body.parent1_name || null},
-        guardian_phone = ${body.parent1_phone ? normalizePhone(body.parent1_phone) : null},
-        guardian_email = ${body.parent1_email || null}
-      WHERE admission_no = ${admission_no} RETURNING student_id
-    `;
+    await sql.begin(async (tx) => {
+      const result = await tx`
+        UPDATE student_master SET
+          full_name = ${body.full_name},
+          class_id = ${body.class_id || null},
+          section = ${body.section || null},
+          roll_no = ${body.roll_no || null},
+          student_phone = ${body.student_phone ? normalizePhone(body.student_phone) : null},
+          student_email = ${body.student_email || null},
+          guardian_name = ${body.guardian_name || null},
+          guardian_phone = ${body.guardian_phone ? normalizePhone(body.guardian_phone) : null},
+          guardian_email = ${body.guardian_email || null}
+        WHERE admission_no = ${admission_no} RETURNING student_id
+      `;
 
-    if (result.length === 0) return NextResponse.json({ error: 'Student not found' }, { status: 404 });
+      if (result.length === 0) throw new Error('Student not found');
+      
+      const sid = result[0].student_id;
+
+      // TRY to save parents to parent_master safely.
+      try {
+        await saveParentsToNormalizedTables(tx, sid, body);
+      } catch (parentError) {
+        console.error('⚠️ Parent update failed, but student saved:', parentError.message);
+      }
+    });
+
     return NextResponse.json({ success: true, message: "Student updated successfully" });
   } catch (error) {
     console.error('🔥 Error updating student:', error.message);
