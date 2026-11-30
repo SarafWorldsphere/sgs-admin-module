@@ -32,7 +32,6 @@ export default function TeachersPage() {
   useEffect(() => {
     fetchTeachers();
     fetchClasses();
-    fetchStats();
   }, []);
 
   const fetchTeachers = async () => {
@@ -41,6 +40,15 @@ export default function TeachersPage() {
       const response = await fetch(`${API_BASE_URL}/teachers`);
       const data = await response.json();
       setTeachers(Array.isArray(data) ? data : []);
+      
+      // Calculate stats from the fetched list
+      if (Array.isArray(data)) {
+        setStatsData({
+          total: data.length,
+          active: data.filter(t => t.is_active === true).length,
+          inactive: data.filter(t => t.is_active === false).length,
+        });
+      }
     } catch (error) {
       console.error('Error fetching teachers:', error);
       setTeachers([]);
@@ -59,21 +67,6 @@ export default function TeachersPage() {
     }
   };
 
-  const fetchStats = async () => {
-    try {
-      const response = await fetch(`${API_BASE_URL}/teachers/stats`);
-      const data = await response.json();
-      setStatsData({
-        total: Number(data.total) || 0,
-        active: Number(data.active) || 0,
-        inactive: Number(data.inactive) || 0,
-      });
-    } catch (error) {
-      console.error('Error fetching teacher stats:', error);
-    }
-  };
-
-  // ✅ Toggle touches ONLY is_active (per Bhuvan)
   const handleToggleStatus = async (teacher) => {
     const currentStatus = teacher.status || (teacher.is_active ? 'Active' : 'Inactive');
     const newStatus = currentStatus === 'Active' ? 'Inactive' : 'Active';
@@ -90,7 +83,7 @@ export default function TeachersPage() {
       const response = await fetch(`${API_BASE_URL}/teachers`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ teacher_id: teacher.teacher_id || teacher.id, status: newStatus }),
+        body: JSON.stringify({ teacher_id: teacher.teacher_id, status: newStatus }),
       });
 
       if (!response.ok) {
@@ -106,17 +99,9 @@ export default function TeachersPage() {
         return;
       }
       fetchTeachers();
-      fetchStats();
     } catch (error) {
       console.error('Toggle error:', error);
-      setTeachers((prev) =>
-        prev.map((t) =>
-          t.teacher_id === teacher.teacher_id
-            ? { ...t, status: currentStatus, is_active: currentStatus === 'Active' }
-            : t
-        )
-      );
-      showAlert('Network error. Please try again.', 'error', 'Network Error');
+      fetchTeachers();
     }
   };
 
@@ -127,7 +112,6 @@ export default function TeachersPage() {
     try {
       await fetch(`${API_BASE_URL}/teachers?id=${deleteTarget}`, { method: 'DELETE' });
       fetchTeachers();
-      fetchStats();
     } catch (error) {
       console.error('Error deleting teacher:', error);
       showAlert('Could not delete the teacher. Please try again.', 'error', 'Delete Failed');
@@ -140,15 +124,12 @@ export default function TeachersPage() {
     const term = searchTerm.toLowerCase();
     const idStr = t.id ? String(t.id) : '';
     const nameStr = t.name || '';
-    const subjectStr = t.subject || '';
     return nameStr.toLowerCase().includes(term) || 
-           idStr.toLowerCase().includes(term) ||
-           subjectStr.toLowerCase().includes(term);
+           idStr.toLowerCase().includes(term);
   }) : [];
 
   const stats = statsData;
 
-  // ✅ Format a single assignment for display: "8A (Maths, Science)"
   const formatAssignment = (a) => {
     const className = a.class_id
       ? formatClassName(
@@ -165,7 +146,6 @@ export default function TeachersPage() {
     return `${className}${sectionPart}${subjectPart}${ct}`;
   };
 
-  // ✅ Format all assignments joined with " • "
   const formatAllAssignments = (assignments) => {
     if (!Array.isArray(assignments) || assignments.length === 0) return '-';
     return assignments.map(formatAssignment).join(' • ');
@@ -213,7 +193,7 @@ export default function TeachersPage() {
           <div className="flex-1 sm:min-w-[200px] relative">
             <input
               type="text"
-              placeholder="Search by name, ID, or subject..."
+              placeholder="Search by name or ID..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full px-4 py-3 bg-white/10 border border-white/20 rounded-xl text-white placeholder-white/40 focus:outline-none focus:border-white/40"
@@ -228,8 +208,7 @@ export default function TeachersPage() {
                 <tr>
                   <th className="px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">ID</th>
                   <th className="px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Name</th>
-                  <th className="hidden md:table-cell px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Qualification</th>
-                  <th className="px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Assignments</th>
+                  <th className="hidden md:table-cell px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Subject</th>
                   <th className="px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Role</th>
                   <th className="hidden lg:table-cell px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Phone</th>
                   <th className="hidden xl:table-cell px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Email</th>
@@ -239,23 +218,17 @@ export default function TeachersPage() {
               </thead>
               <tbody className="divide-y divide-white/5">
                 {loading ? (
-                  <tr><td colSpan={9} className="text-center py-8 text-white/60">Loading...</td></tr>
+                  <tr><td colSpan={8} className="text-center py-8 text-white/60">Loading...</td></tr>
                 ) : filteredTeachers.length === 0 ? (
-                  <tr><td colSpan={9} className="text-center py-8 text-white/60">{searchTerm ? 'No teachers match your search' : 'No teachers found'}</td></tr>
+                  <tr><td colSpan={8} className="text-center py-8 text-white/60">{searchTerm ? 'No teachers match your search' : 'No teachers found'}</td></tr>
                 ) : (
                   filteredTeachers.map((teacher, idx) => {
                     const isActive = teacher.is_active === true;
-                    const hasInactiveNull = teacher.is_active === null || teacher.is_active === undefined;
                     return (
-                    <tr key={teacher.id || teacher.teacher_id || idx} className="border-t border-white/10 hover:bg-white/5">
+                    <tr key={teacher.teacher_id || idx} className="border-t border-white/10 hover:bg-white/5">
                       <td className="px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm whitespace-nowrap">{teacher.id || teacher.teacher_id || '-'}</td>
                       <td className="px-3 sm:px-4 py-3 text-white text-xs sm:text-sm font-medium">{teacher.name || teacher.full_name || '-'}</td>
-                      <td className="hidden md:table-cell px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm">{teacher.qualification || '-'}</td>
-                      <td className="px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm">
-                        <div className="max-w-md break-words">
-                          {formatAllAssignments(teacher.assignments)}
-                        </div>
-                      </td>
+                      <td className="hidden md:table-cell px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm">{teacher.subject_name || '-'}</td>
                       <td className="px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm">{teacher.role || 'Teacher'}</td>
                       <td className="hidden lg:table-cell px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm whitespace-nowrap">{teacher.contact || teacher.phone || '-'}</td>
                       <td className="hidden xl:table-cell px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm">{teacher.email || teacher.email_id || '-'}</td>
@@ -281,14 +254,14 @@ export default function TeachersPage() {
                             <Eye size={16} />
                           </button>
                           <button
-                            onClick={() => router.push(`/admin/teachers/${encodeURIComponent(teacher.teacher_id || teacher.id)}/edit`)}
+                            onClick={() => router.push(`/admin/teachers/${teacher.teacher_id}/edit`)}
                             className="p-1.5 rounded-lg bg-blue-500/20 text-blue-400 hover:bg-blue-500/30 transition"
                             title="Modify"
                           >
                             <Pencil size={16} />
                           </button>
                           <button
-                            onClick={() => handleDelete(teacher.id || teacher.teacher_id)}
+                            onClick={() => handleDelete(teacher.teacher_id)}
                             className="p-1.5 rounded-lg bg-red-500/20 text-red-400 hover:bg-red-500/30 transition"
                             title="Delete"
                           >
@@ -309,7 +282,7 @@ export default function TeachersPage() {
       <ConfirmModal
         isOpen={!!deleteTarget}
         title="Delete Teacher?"
-        message={`Are you sure you want to delete teacher ${deleteTarget || ''}? This action cannot be undone.`}
+        message={`Are you sure you want to delete teacher ${deleteTarget || ''}?`}
         confirmText="Yes, Delete"
         cancelText="Cancel"
         variant="danger"
@@ -326,22 +299,12 @@ export default function TeachersPage() {
             fields: [
               { label: 'Teacher ID', value: viewTeacher.teacher_id || viewTeacher.id },
               { label: 'Name', value: viewTeacher.name || viewTeacher.full_name },
-              { label: 'Qualification', value: viewTeacher.qualification },
+              { label: 'Subject', value: viewTeacher.subject_name },
               { label: 'Role', value: viewTeacher.role },
               { label: 'Status', value: viewTeacher.is_active === true ? 'Active' : 'Inactive' },
               { label: 'Phone', value: viewTeacher.contact || viewTeacher.phone },
               { label: 'Email', value: viewTeacher.email || viewTeacher.email_id },
             ],
-          },
-          {
-            title: 'Class Assignments',
-            fields: (viewTeacher.assignments && viewTeacher.assignments.length > 0)
-              ? viewTeacher.assignments.map((a, i) => ({
-                  label: `Assignment ${i + 1}`,
-                  value: formatAssignment(a),
-                  fullWidth: true,
-                }))
-              : [{ label: 'Assignments', value: 'None', fullWidth: true }],
           },
         ] : []}
         onClose={() => setViewTeacher(null)}
