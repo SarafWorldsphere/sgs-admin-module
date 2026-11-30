@@ -300,7 +300,14 @@ export default function TimetablePageContent() {
           ) : (
             <select value={selectedTeacher} onChange={(e) => setSelectedTeacher(e.target.value)} className="px-4 py-2.5 bg-white/10 border border-white/20 rounded-xl text-white text-sm focus:outline-none focus:border-white/40 w-full sm:w-96">
               <option value="" style={{ color: '#111827' }}>Select Teacher to view their timetable</option>
-              {teachers.map((t) => <option key={t.id} value={t.id} style={{ color: '#111827' }}>{t.name} ({t.id})</option>)}
+              {/*
+                teacher_id and full_name, not id and name. /api/teachers
+                selects "t.teacher_id, t.full_name" straight from
+                teacher_master, so id and name are undefined — which React
+                renders as nothing. Every teacher was listed and every row
+                was blank.
+              */}
+              {teachers.map((t) => <option key={t.teacher_id} value={t.teacher_id} style={{ color: '#111827' }}>{t.full_name} ({t.teacher_id})</option>)}
             </select>
           )}
         </div>
