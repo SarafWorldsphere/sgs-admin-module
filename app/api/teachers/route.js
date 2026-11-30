@@ -230,6 +230,7 @@ export async function DELETE(request) {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
 
+    // Soft delete: just set is_active to false
     const result = await sql`
       UPDATE teacher_master
       SET is_active = false

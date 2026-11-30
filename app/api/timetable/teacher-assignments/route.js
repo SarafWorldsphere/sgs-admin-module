@@ -37,17 +37,23 @@ export async function GET(request) {
     // Pull map rows for this class-section, joined to teacher_master for
     // the teacher name. subject_name is plain text in the map table, so we
     // pass it through as-is (Bhuvan's note).
+    //
+    // The table is `teacher_class_subject_map`, not `sgs_teacher_class_map`
+    // — the latter does not exist in this database, so this endpoint 500ed
+    // on every call and the period picker had no teachers in it. Its soft
+    // delete is the boolean `is_active`, not a `record_status` string.
+    // app/api/teacher-class-map/route.js already had the right name.
     const rows = await sql`
       SELECT 
         m.teacher_id,
         m.subject_name,
         m.is_class_teacher,
         t.full_name as teacher_name
-      FROM sgs_teacher_class_map m
-      LEFT JOIN sgs_teacher_master t ON t.teacher_id = m.teacher_id
+      FROM teacher_class_subject_map m
+      LEFT JOIN teacher_master t ON t.teacher_id = m.teacher_id
       WHERE m.class_id = ${classId}
         AND m.section = ${section}
-        AND (m.record_status IS NULL OR m.record_status = 'Active')
+        AND (m.is_active IS NULL OR m.is_active)
       ORDER BY m.subject_name, m.teacher_id
     `;
 
