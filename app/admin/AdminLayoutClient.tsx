@@ -17,12 +17,44 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 
+/**
+ * The school crest, or its initials when there is no logo on file.
+ *
+ * next/image throws on an empty src, so a school without a logo would take
+ * the whole dashboard down rather than simply looking plainer. Initials are
+ * also a better empty state than a blank circle: the sidebar still says
+ * which school you are looking at.
+ */
+function SchoolMark({ name, logo, className }: { name: string; logo: string | null; className: string }) {
+  const initials = name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 3)
+    .map((word) => word[0])
+    .join('')
+    .toUpperCase();
+
+  if (!logo) {
+    return (
+      <div className={`${className} flex items-center justify-center bg-white/10 text-white font-bold`}>
+        {initials || '?'}
+      </div>
+    );
+  }
+
+  return (
+    <div className={`${className} relative overflow-hidden`}>
+      <Image src={logo} alt={`${name} logo`} fill className="object-cover" priority />
+    </div>
+  );
+}
+
 export default function AdminLayoutClient({
   children,
   tenant,
 }: {
   children: React.ReactNode;
-  tenant: { name: string; logo: string };
+  tenant: { name: string; logo: string | null };
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -68,15 +100,11 @@ export default function AdminLayoutClient({
                 animate={{ opacity: 1 }}
                 className="flex flex-col items-center w-full"
               >
-                <div className="w-20 h-20 relative rounded-full overflow-hidden border-2 border-yellow-400/40 shadow-lg shadow-yellow-500/20 bg-white/5">
-                  <Image
-                    src={tenant.logo}
-                    alt={`${tenant.name} Logo`}
-                    fill
-                    className="object-cover"
-                    priority
-                  />
-                </div>
+                <SchoolMark
+                  name={tenant.name}
+                  logo={tenant.logo}
+                  className="w-20 h-20 rounded-full border-2 border-yellow-400/40 shadow-lg shadow-yellow-500/20 bg-white/5 text-xl"
+                />
                 <div className="text-center mt-2">
                   <h1 className="text-white font-bold text-xl">{tenant.name}</h1>
                   <p className="text-white/40 text-[10px] uppercase tracking-wider">Admin Portal</p>
@@ -199,9 +227,11 @@ export default function AdminLayoutClient({
               </div>
 
               <div className="flex items-center gap-3 flex-shrink-0">
-                <div className="w-10 h-10 sm:w-12 sm:h-12 relative rounded-xl overflow-hidden border border-yellow-400/20">
-                  <Image src={tenant.logo} alt={`${tenant.name} Logo`} fill className="object-cover" />
-                </div>
+                <SchoolMark
+                  name={tenant.name}
+                  logo={tenant.logo}
+                  className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl border border-yellow-400/20 text-xs"
+                />
                 <div className="text-right hidden sm:block">
                   <p className="text-white text-sm font-bold">SWAIS</p>
                   <p className="text-white/60 text-xs">SARASWATI</p>
