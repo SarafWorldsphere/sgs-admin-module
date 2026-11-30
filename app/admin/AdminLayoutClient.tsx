@@ -13,14 +13,13 @@ import {
   Calendar,
   ClipboardList
 } from 'lucide-react';
-import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 
 /**
  * The school crest, or its initials when there is no logo on file.
  *
- * next/image throws on an empty src, so a school without a logo would take
+ * An empty src would show a broken image, so a school without a logo would look
  * the whole dashboard down rather than simply looking plainer. Initials are
  * also a better empty state than a blank circle: the sidebar still says
  * which school you are looking at.
@@ -44,7 +43,23 @@ function SchoolMark({ name, logo, className }: { name: string; logo: string | nu
 
   return (
     <div className={`${className} relative overflow-hidden`}>
-      <Image src={logo} alt={`${name} logo`} fill className="object-cover" priority />
+      {/*
+        A plain <img>, not next/image.
+
+        next/image writes its optimizer URL as
+        /admin/_next/image?url=%2Fassets%2F... — the endpoint carries the
+        basePath but the url parameter does not. The optimizer then fetches
+        /assets/... from the app, which only serves the file at
+        /admin/assets/..., so it answered 400 "The requested resource isn't a
+        valid image" and the circle stayed empty.
+
+        It also keeps working when NEXT_PUBLIC_ASSETS_ORIGIN points at S3:
+        next/image refuses a remote host unless it is listed in
+        images.remotePatterns, which would be a second thing to remember at
+        the moment we switch. Faculty renders the same logo with a plain img
+        for the same reason.
+      */}
+      <img src={logo} alt={`${name} logo`} className="absolute inset-0 h-full w-full object-cover" />
     </div>
   );
 }
