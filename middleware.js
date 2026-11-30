@@ -74,7 +74,17 @@ export function middleware(request) {
 
 export const config = {
   matcher: [
-    // Protect everything under /admin and /api
-    '/((?!_next/static|_next/image|favicon.ico).*)',
+    // Protect everything under /admin and /api, except the static assets the
+    // page itself needs before anyone is signed in.
+    //
+    // The school logo sits in public/assets and was being caught by this
+    // matcher: a request for it answered 307 to the login portal instead of
+    // an image, so the sidebar showed an empty circle even when the file was
+    // there. next/image fetches the source server-side without the admin
+    // cookie, so it could never have loaded it.
+    //
+    // These are public files — a school crest, an icon. Nothing behind the
+    // login is served from here.
+    '/((?!_next/static|_next/image|favicon.ico|assets/|.*\\.(?:jpeg|jpg|png|svg|ico|webp|gif)$).*)',
   ],
 };
