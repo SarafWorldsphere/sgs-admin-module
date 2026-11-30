@@ -35,7 +35,7 @@ function friendlyDbError(error) {
   const code = error?.code;
 
   if (code === '23505' || /duplicate key/i.test(msg)) {
-    if (msg.includes('teacher_master_email_id_key')) return 'This email is already registered to another teacher.';
+    if (msg.includes('teacher_master_tenant_email_idx')) return 'This email is already registered to another teacher.';
     if (msg.includes('teacher_master_tenant_code_idx')) return 'This teacher code already exists.';
     return 'A duplicate record was detected. Please check the values and try again.';
   }
@@ -108,30 +108,39 @@ export async function POST(request) {
 
   try {
     const body = await request.json();
-    const {
-      teacher_code, name, subject, class_id,
-      section_1, section_2, role, contact, email, status,
-    } = body;
+    
+    // Fallback mappings to catch whatever the frontend sends
+    const teacherCode = body.teacher_code || body.teacher_id || body.id;
+    const name = body.name || body.full_name;
+    const email = body.email || body.email_id;
+    const phone = body.contact || body.phone;
+    const subject = body.subject || body.subject_name;
+    const classId = body.class_id;
+    const section1 = body.section_1 || body.section;
+    const role = body.role || 'Teacher';
+    const status = body.status;
 
-    if (!teacher_code || !name || !email) {
-      return NextResponse.json({ error: 'Teacher Code, Name, and Email are required' }, { status: 400 });
+    if (!teacherCode || !name || !email) {
+      return NextResponse.json({ 
+        error: 'Teacher Code, Name, and Email are required' 
+      }, { status: 400 });
     }
 
     if (!isGmailEmail(email)) {
       return NextResponse.json({ error: 'Teacher email must be a @gmail.com address.' }, { status: 400 });
     }
 
-    const normalizedPhone = normalizePhone(contact);
-    const classIdValue = toBigintOrNull(class_id);
+    const normalizedPhone = normalizePhone(phone);
+    const classIdValue = toBigintOrNull(classId);
 
     const result = await sql`
       INSERT INTO teacher_master (
         teacher_code, full_name, subject_name, class_id, 
         section_1, section_2, role, phone, email_id, is_active
       ) VALUES (
-        ${teacher_code}, ${name}, ${subject || null}, ${classIdValue},
-        ${section_1 || null}, ${section_2 || null}, ${role || 'Teacher'}, 
-        ${normalizedPhone}, ${email}, ${status === 'Active' || status === true}
+        ${teacherCode}, ${name}, ${subject || null}, ${classIdValue},
+        ${section1 || null}, ${null}, ${role}, 
+        ${normalizedPhone}, ${email}, ${status === 'Active' || status === true || status === undefined}
       ) RETURNING *
     `;
 
@@ -152,9 +161,10 @@ export async function PUT(request) {
 
   try {
     const body = await request.json();
-    const { teacher_id, status } = body;
+    const teacherCode = body.teacher_code || body.teacher_id || body.id;
+    const status = body.status;
 
-    if (!teacher_id) return NextResponse.json({ error: 'Teacher ID is required' }, { status: 400 });
+    if (!teacherCode) return NextResponse.json({ error: 'Teacher ID is required' }, { status: 400 });
 
     // Status Toggle
     if (status !== undefined && !body.name) {
@@ -162,7 +172,7 @@ export async function PUT(request) {
       const result = await sql`
         UPDATE teacher_master
         SET is_active = ${newStatus}
-        WHERE teacher_code = ${teacher_id} OR teacher_id::text = ${teacher_id}
+        WHERE teacher_code = ${teacherCode} OR teacher_id::text = ${teacherCode}
         RETURNING *
       `;
       if (result.length === 0) return NextResponse.json({ error: 'Teacher not found' }, { status: 404 });
@@ -170,30 +180,32 @@ export async function PUT(request) {
     }
 
     // Full Update
-    const {
-      name, subject, class_id, section_1, section_2, 
-      role, contact, email, 
-    } = body;
+    const name = body.name || body.full_name;
+    const email = body.email || body.email_id;
+    const phone = body.contact || body.phone;
+    const subject = body.subject || body.subject_name;
+    const classId = body.class_id;
+    const section1 = body.section_1 || body.section;
+    const role = body.role || 'Teacher';
 
     if (!isGmailEmail(email)) {
       return NextResponse.json({ error: 'Teacher email must be a @gmail.com address.' }, { status: 400 });
     }
 
-    const normalizedPhone = normalizePhone(contact);
-    const classIdValue = toBigintOrNull(class_id);
+    const normalizedPhone = normalizePhone(phone);
+    const classIdValue = toBigintOrNull(classId);
 
     const result = await sql`
       UPDATE teacher_master SET
         full_name = ${name},
         subject_name = ${subject || null},
         class_id = ${classIdValue},
-        section_1 = ${section_1 || null},
-        section_2 = ${section_2 || null},
-        role = ${role || 'Teacher'},
+        section_1 = ${section1 || null},
+        role = ${role},
         phone = ${normalizedPhone},
         email_id = ${email},
-        is_active = ${status === 'Active' || status === true}
-      WHERE teacher_code = ${teacher_id} OR teacher_id::text = ${teacher_id}
+        is_active = ${status === 'Active' || status === true || status === undefined}
+      WHERE teacher_code = ${teacherCode} OR teacher_id::text = ${teacherCode}
       RETURNING *
     `;
 
