@@ -39,7 +39,21 @@ test('invalid dates, year labels and IDs are rejected before persistence', () =>
 });
 test('proxy only permits academic setup operations', () => {
  assert.equal(allowedRequest(['holidays', '7'], 'DELETE'), true);
- for (const [path, method] of [['boards', 'POST'], ['holidays/../boards', 'DELETE'], ['syllabus-plan/7', 'PATCH'], ['anything', 'GET']]) assert.equal(allowedRequest(path.split('/'), method), false);
+ // Topic matching: the unmatched queue and the write that settles one row.
+ // Both were missing from the allowlist, so the matching screen 404ed here
+ // before ever reaching the planner.
+ assert.equal(allowedRequest(['syllabus-plan', 'unmatched'], 'GET'), true);
+ assert.equal(allowedRequest(['syllabus-plan', '7'], 'PATCH'), true);
+ for (const [path, method] of [
+  ['boards', 'POST'],
+  ['holidays/../boards', 'DELETE'],
+  ['syllabus-plan/7', 'DELETE'],      // matching may edit a row, never remove one
+  ['syllabus-plan/abc', 'PATCH'],     // the id has to be an id
+  ['syllabus-plan/0', 'PATCH'],
+  ['syllabus-plan/../boards', 'PATCH'],
+  ['syllabus-plan/unmatched', 'PATCH'],
+  ['anything', 'GET'],
+ ]) assert.equal(allowedRequest(path.split('/'), method), false);
 });
 test('development stand-in cannot leak into production or remote upstream', () => {
  const local = plannerTarget('http://127.0.0.1:8010/api/v1');

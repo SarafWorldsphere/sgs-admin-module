@@ -259,10 +259,12 @@ export default function StudentsPage() {
   });
 
   const stats = {
-    total: Array.isArray(students) ? students.length : 0,
-    active: Array.isArray(students) ? students.filter(s => s.status === 'Active').length : 0,
-    inactive: Array.isArray(students) ? students.filter(s => s.status === 'Inactive').length : 0,
-  };
+  total: Array.isArray(students) ? students.length : 0,
+  active: Array.isArray(students) ? students.filter(s => s.record_status === 'Active').length : 0,
+  inactive: Array.isArray(students) ? students.filter(s => s.record_status === 'Inactive').length : 0,
+  deleted: Array.isArray(students) ? students.filter(s => s.record_status === 'Deleted').length : 0,
+};
+
 
   // Build sections for the View modal
   const buildViewSections = (s) => [
@@ -331,6 +333,11 @@ export default function StudentsPage() {
             <p className="text-white/80 text-sm">Inactive Students</p>
             <p className="text-white text-3xl sm:text-4xl font-bold">{stats.inactive}</p>
             <p className="text-white/60 text-xs sm:text-sm mt-2">Not currently enrolled</p>
+          </div>
+          <div className="bg-gradient-to-r from-gray-500 to-gray-700 rounded-2xl p-4 sm:p-6">
+            <p className="text-white/80 text-sm">Deleted Students</p>
+            <p className="text-white text-3xl sm:text-4xl font-bold">{stats.deleted}</p>
+            <p className="text-white/60 text-xs sm:text-sm mt-2">Removed from system</p>
           </div>
         </div>
 
