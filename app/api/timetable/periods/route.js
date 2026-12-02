@@ -1,77 +1,247 @@
+
 import { NextResponse } from 'next/server';
-import { sql } from '../../../../lib/db';
+import { sql, withTransaction } from '../../../../lib/db';
 import { verifyAdminToken } from '../../../../lib/auth-verify';
 
+const DEFAULT_SCHEDULE_TYPE = 'full';
+
+function isValidTime(value) {
+  return typeof value === 'string' &&
+    /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+}
+
+// CREATE PERIOD
 export async function POST(request) {
-  const auth = verifyAdminToken(request);
-  if (!auth.valid) return NextResponse.json({ error: auth.error }, { status: 401 });
+  const auth = await verifyAdminToken(request);
+
+  if (!auth) {
+    return NextResponse.json(
+      { error: 'Unauthorized' },
+      { status: 401 }
+    );
+  }
 
   try {
-    const { academic_year, label, start_time, end_time } = await request.json();
+    const body = await request.json();
 
-    if (!label || !start_time || !end_time) {
-      return NextResponse.json({ error: 'Label, start time, and end time are required' }, { status: 400 });
+    const academicYear = String(body.academic_year || '').trim();
+    const periodLabel = String(body.period_label || '').trim();
+    const startTime = String(body.start_time || '').trim();
+    const endTime = String(body.end_time || '').trim();
+    const scheduleType = String(
+      body.schedule_type || DEFAULT_SCHEDULE_TYPE
+    ).trim();
+
+    if (!academicYear || academicYear.length > 9) {
+      return NextResponse.json(
+        { error: 'Valid academic_year is required' },
+        { status: 400 }
+      );
     }
 
-    // ✅ Duplicate Prevention: Check if label already exists
-    const existing = await sql`
-      SELECT period_id FROM sgs_period_master 
-      WHERE academic_year = ${academic_year} AND LOWER(period_label) = LOWER(${label})
-    `;
-    if (existing.length > 0) {
-      return NextResponse.json({ error: `A period with the name "${label}" already exists.` }, { status: 400 });
+    if (!periodLabel || periodLabel.length > 50) {
+      return NextResponse.json(
+        { error: 'Valid period_label is required (max 50 characters)' },
+        { status: 400 }
+      );
     }
 
-    const maxPeriod = await sql`
-      SELECT MAX(period_no) as max_no 
-      FROM sgs_period_master 
-      WHERE academic_year = ${academic_year} AND schedule_type = 'full'
-    `;
-    
-    const nextNo = maxPeriod[0].max_no !== null ? maxPeriod[0].max_no + 1 : 1;
+    if (!['full'].includes(scheduleType)) {
+      return NextResponse.json(
+        { error: 'Invalid schedule_type' },
+        { status: 400 }
+      );
+    }
 
-    const newPeriod = await sql`
-      INSERT INTO sgs_period_master (
-        academic_year, schedule_type, period_no, period_label, start_time, end_time, is_teaching, record_status
-      ) VALUES (
-        ${academic_year}, 'full', ${nextNo}, ${label}, ${start_time}, ${end_time}, true, 'Active'
-      ) RETURNING *
-    `;
+    if (!isValidTime(startTime) || !isValidTime(endTime)) {
+      return NextResponse.json(
+        { error: 'Time must be in HH:MM format' },
+        { status: 400 }
+      );
+    }
 
-    return NextResponse.json({ success: true, period: newPeriod[0] });
+    if (startTime >= endTime) {
+      return NextResponse.json(
+        { error: 'End time must be later than start time' },
+        { status: 400 }
+      );
+    }
+
+    const result = await withTransaction(async (tx) => {
+      // Prevent duplicate active period labels.
+      const duplicate = await tx`
+        SELECT period_id
+        FROM sgs_period_master
+        WHERE academic_year = ${academicYear}
+          AND schedule_type = ${scheduleType}
+          AND LOWER(BTRIM(period_label)) = LOWER(${periodLabel})
+          AND (record_status IS NULL OR record_status = 'Active')
+        LIMIT 1
+      `;
+
+      if (duplicate.length > 0) {
+        return {
+          error: 'A period with this label already exists',
+          status: 409,
+        };
+      }
+
+      // Find the next period number.
+      const numberRows = await tx`
+        SELECT COALESCE(MAX(period_no), 0) + 1 AS next_period_no
+        FROM sgs_period_master
+        WHERE academic_year = ${academicYear}
+          AND schedule_type = ${scheduleType}
+      `;
+
+      const periodNo = Number(numberRows[0].next_period_no);
+
+      const inserted = await tx`
+        INSERT INTO sgs_period_master (
+          period_id,
+          academic_year,
+          schedule_type,
+          period_no,
+          period_label,
+          start_time,
+          end_time,
+          is_teaching,
+          record_status
+        )
+        VALUES (
+          nextval('sgs_period_master_period_id_seq'),
+          ${academicYear},
+          ${scheduleType},
+          ${periodNo},
+          ${periodLabel},
+          ${startTime},
+          ${endTime},
+          true,
+          'Active'
+        )
+        RETURNING
+          period_id,
+          academic_year,
+          schedule_type,
+          period_no,
+          period_label,
+          start_time,
+          end_time,
+          is_teaching
+      `;
+
+      return {
+        success: true,
+        period: inserted[0],
+      };
+    });
+
+    if (result.error) {
+      return NextResponse.json(
+        { error: result.error },
+        { status: result.status }
+      );
+    }
+
+    return NextResponse.json(result, { status: 201 });
+
   } catch (error) {
-    console.error('Error adding period:', error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    console.error('Create Period Error:', error);
+
+    return NextResponse.json(
+      { error: 'Could not create period' },
+      { status: 500 }
+    );
   }
 }
 
+// DELETE PERIOD
 export async function DELETE(request) {
-  const auth = verifyAdminToken(request);
-  if (!auth.valid) return NextResponse.json({ error: auth.error }, { status: 401 });
+  const auth = await verifyAdminToken(request);
+
+  if (!auth) {
+    return NextResponse.json(
+      { error: 'Unauthorized' },
+      { status: 401 }
+    );
+  }
 
   try {
     const { searchParams } = new URL(request.url);
-    const periodId = searchParams.get('id');
+    const periodId = Number(searchParams.get('period_id'));
 
-    if (!periodId) return NextResponse.json({ error: 'Period ID required' }, { status: 400 });
-
-    // ✅ Deletion Check: Ensure it's not used in ANY timetable
-    const conflicts = await sql`
-      SELECT COUNT(*) as count FROM sgs_timetable 
-      WHERE period_no = (SELECT period_no FROM sgs_period_master WHERE period_id = ${periodId})
-      AND record_status = 'Active'
-    `;
-
-    if (parseInt(conflicts[0].count) > 0) {
-      return NextResponse.json({ 
-        error: `Cannot delete this period because it has timetable data assigned to it. Please clear the timetable for this period first.` 
-      }, { status: 400 });
+    if (!Number.isInteger(periodId) || periodId <= 0) {
+      return NextResponse.json(
+        { error: 'Valid period_id is required' },
+        { status: 400 }
+      );
     }
 
-    await sql`DELETE FROM sgs_period_master WHERE period_id = ${periodId}`;
-    return NextResponse.json({ success: true });
+    const result = await withTransaction(async (tx) => {
+      const periodRows = await tx`
+        SELECT
+          period_id,
+          academic_year,
+          schedule_type,
+          period_no
+        FROM sgs_period_master
+        WHERE period_id = ${periodId}
+          AND (record_status IS NULL OR record_status = 'Active')
+        FOR UPDATE
+      `;
+
+      if (periodRows.length === 0) {
+        return {
+          error: 'Period not found',
+          status: 404,
+        };
+      }
+
+      const period = periodRows[0];
+
+      // Do not delete a period that is already used in a timetable.
+      const timetableRows = await tx`
+        SELECT timetable_id
+        FROM sgs_timetable
+        WHERE academic_year = ${period.academic_year}
+          AND period_no = ${period.period_no}
+          AND (record_status IS NULL OR record_status = 'Active')
+        LIMIT 1
+      `;
+
+      if (timetableRows.length > 0) {
+        return {
+          error: 'This period is already used in a timetable. Remove its timetable assignments first.',
+          status: 409,
+        };
+      }
+
+      await tx`
+        DELETE FROM sgs_period_master
+        WHERE period_id = ${periodId}
+      `;
+
+      return {
+        success: true,
+        deleted_period_id: periodId,
+      };
+    });
+
+    if (result.error) {
+      return NextResponse.json(
+        { error: result.error },
+        { status: result.status }
+      );
+    }
+
+    return NextResponse.json(result);
+
   } catch (error) {
-    console.error('Error deleting period:', error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    console.error('Delete Period Error:', error);
+
+    return NextResponse.json(
+      { error: 'Could not delete period' },
+      { status: 500 }
+    );
   }
 }

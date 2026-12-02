@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { sql } from '../../../lib/db';
+import { sql, withTransaction } from '../../../lib/db';
 import { verifyAdminToken } from '../../../lib/auth-verify';
 
 // ---- Helpers -----------------------------------------------------------
@@ -105,6 +105,40 @@ function normalizeClassMap(input) {
   }
   return rows;
 }
+
+
+async function validateClassTeacherAssignments(tx, teacherId, rows) {
+  const classTeacherAssignments = rows.filter(
+    (row) => row.is_class_teacher
+  );
+
+  const checked = new Set();
+
+  for (const row of classTeacherAssignments) {
+    const key = `${row.class_id}::${row.section}`;
+
+    if (checked.has(key)) continue;
+    checked.add(key);
+
+    const existing = await tx`
+      SELECT teacher_id
+      FROM sgs_teacher_class_map
+      WHERE class_id = ${row.class_id}
+        AND section = ${row.section}
+        AND is_class_teacher = true
+        AND record_status = 'Active'
+        AND teacher_id != ${teacherId}
+      LIMIT 1
+    `;
+
+    if (existing.length > 0) {
+      throw new Error(
+        `CLASS_TEACHER_EXISTS:${row.class_id}:${row.section}`
+      );
+    }
+  }
+}
+
 
 async function replaceTeacherClassMap(tx, teacherId, rows) {
   await tx`
@@ -316,7 +350,7 @@ export async function POST(request) {
     const subjectsArray = toSubjectsArray(subjects);
     const mapRows = normalizeClassMap(class_map);
 
-    const result = await sql.begin(async (tx) => {
+    const result = await withTransaction(async (tx) => {
       const inserted = await tx`
         INSERT INTO sgs_teacher_master (
           teacher_id, full_name, subject_name, qualification, class_id,
@@ -329,9 +363,19 @@ export async function POST(request) {
         ) RETURNING *
       `;
 
-      if (mapRows !== null) {
-        await replaceTeacherClassMap(tx, teacher_id, mapRows);
-      }
+    if (mapRows !== null) {
+  await validateClassTeacherAssignments(
+    tx,
+    teacher_id,
+    mapRows
+  );
+
+  await replaceTeacherClassMap(
+    tx,
+    teacher_id,
+    mapRows
+  );
+}
 
       return inserted[0];
     });
@@ -340,14 +384,26 @@ export async function POST(request) {
       { success: true, teacher: result },
       { status: 201 }
     );
+ 
   } catch (error) {
     console.error('Error adding teacher:', error);
+
+    if (error.message?.startsWith('CLASS_TEACHER_EXISTS:')) {
+      return NextResponse.json(
+        {
+          error: 'This class and section already has a Class Teacher assigned.'
+        },
+        { status: 409 }
+      );
+    }
+
     return NextResponse.json(
       { error: friendlyDbError(error) },
       { status: 500 }
     );
   }
 }
+
 
 // ============================================================================
 // PUT /api/teachers
@@ -439,7 +495,7 @@ export async function PUT(request) {
     const subjectsArray = toSubjectsArray(subjects);
     const mapRows = normalizeClassMap(class_map);
 
-    const result = await sql.begin(async (tx) => {
+   const result = await withTransaction(async (tx) => {
       const updated = await tx`
         UPDATE sgs_teacher_master SET
           full_name = ${name},
@@ -462,25 +518,53 @@ export async function PUT(request) {
         throw new Error('Teacher not found');
       }
 
-      if (mapRows !== null) {
-        await replaceTeacherClassMap(tx, teacher_id, mapRows);
-      }
+    
+if (mapRows !== null) {
+  await validateClassTeacherAssignments(
+    tx,
+    teacher_id,
+    mapRows
+  );
+
+  await replaceTeacherClassMap(
+    tx,
+    teacher_id,
+    mapRows
+  );
+}
+
 
       return updated[0];
     });
 
     return NextResponse.json({ success: true, teacher: result });
+
   } catch (error) {
     console.error('Error updating teacher:', error);
+
     if (error.message === 'Teacher not found') {
-      return NextResponse.json({ error: 'Teacher not found' }, { status: 404 });
+      return NextResponse.json(
+        { error: 'Teacher not found' },
+        { status: 404 }
+      );
     }
+
+    if (error.message?.startsWith('CLASS_TEACHER_EXISTS:')) {
+      return NextResponse.json(
+        {
+          error: 'This class and section already has a Class Teacher assigned.'
+        },
+        { status: 409 }
+      );
+    }
+
     return NextResponse.json(
       { error: friendlyDbError(error) },
       { status: 500 }
     );
   }
 }
+
 
 // ============================================================================
 // DELETE /api/teachers

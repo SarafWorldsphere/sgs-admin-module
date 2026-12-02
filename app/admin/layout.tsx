@@ -1,11 +1,12 @@
+
 'use client';
 
-import { useState, useEffect, Suspense } from 'react';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useState, useEffect } from 'react';
+import { usePathname } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import ConfirmModal from '../../components/ConfirmModal';
-import { 
-  Users, 
+import {
+  Users,
   BookOpen,
   Settings,
   Menu,
@@ -16,94 +17,151 @@ import {
 import Image from 'next/image';
 import Link from 'next/link';
 
-// ✅ Inner component to safely handle search params without crashing the layout
-function TokenHandler() {
-  const searchParams = useSearchParams();
-  const router = useRouter();
-  const pathname = usePathname();
-
-  useEffect(() => {
-    const token = searchParams.get('token');
-    if (token) {
-      // Save to sessionStorage
-      sessionStorage.setItem('admin_token', token);
-      // Clean the URL so the token is not visible in the address bar
-      router.replace(pathname);
-    }
-  }, [searchParams, router, pathname]);
-
-  return null;
-}
-
-export default function AdminLayout({ children }: { children: React.ReactNode }) {
-  // Desktop: sidebar is expanded (280px) or collapsed (80px)
+export default function AdminLayout({
+  children
+}: {
+  children: React.ReactNode;
+}) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  // Mobile: drawer is closed by default, overlays content when opened
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const pathname = usePathname();
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
-  // ✅ AUTH GUARD STATE
+  const pathname = usePathname();
+
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
+  const [userName, setUserName] = useState('Admin');
 
-  // ✅ AUTH GUARD LOGIC
-  useEffect(() => {
-    // We check sessionStorage. If the token isn't there, we kick them out.
-    // Note: We wait a tiny bit to allow the TokenHandler to process the URL token if it exists.
-    const checkAuth = () => {
-      const token = sessionStorage.getItem('admin_token');
-      
-      // If there's a token in the URL, we let TokenHandler handle it (it will save to sessionStorage).
-      // We can check the URL directly here to avoid a redirect before TokenHandler runs.
-      const urlParams = new URLSearchParams(window.location.search);
-      const urlToken = urlParams.get('token');
-
-      if (token || urlToken) {
-        setIsAuthenticated(true);
-      } else {
-        // No token -> Redirect to portal
-        // Replace this URL with your actual login portal URL
-        window.location.href = process.env.NEXT_PUBLIC_LOGIN_PORTAL_URL || 'https://staging.sgs.swais.in';
-      }
-      setIsCheckingAuth(false);
-    };
-
-    checkAuth();
-  }, [pathname]);
-
-  // Auto-close mobile drawer on route change
+  // Close mobile sidebar on route change
   useEffect(() => {
     setMobileSidebarOpen(false);
   }, [pathname]);
+
+  // Verify HttpOnly cookie session
+  useEffect(() => {
+    let active = true;
+
+    const checkAuth = async () => {
+      try {
+        const response = await fetch('/api/auth/session', {
+          method: 'GET',
+          credentials: 'same-origin',
+          cache: 'no-store',
+        });
+
+        if (!response.ok) {
+          window.location.replace(
+            process.env.NEXT_PUBLIC_LOGIN_PORTAL_URL ||
+            'https://staging.sgs.swais.in'
+          );
+          return;
+        }
+
+        const data = await response.json();
+
+      if (active && data.authenticated === true) {
+  setIsAuthenticated(true);
+
+  setUserName(
+    data.user?.full_name ||
+    data.user?.login_id ||
+    'Admin'
+  );
+} else if (active) {
+          window.location.replace(
+            process.env.NEXT_PUBLIC_LOGIN_PORTAL_URL ||
+            'https://staging.sgs.swais.in'
+          );
+        }
+      } catch (error) {
+        console.error('Authentication check failed:', error);
+
+        window.location.replace(
+          process.env.NEXT_PUBLIC_LOGIN_PORTAL_URL ||
+          'https://staging.sgs.swais.in'
+        );
+      } finally {
+        if (active) {
+          setIsCheckingAuth(false);
+        }
+      }
+    };
+
+    checkAuth();
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleLogout = () => {
     setShowLogoutConfirm(true);
   };
 
-  const confirmLogout = () => {
-    localStorage.clear();
-    sessionStorage.clear();
-    // Redirect to external portal URL
-    window.location.href = process.env.NEXT_PUBLIC_LOGIN_PORTAL_URL || 'https://staging.sgs.swais.in';
+  // Clear HttpOnly cookie through session API
+  const confirmLogout = async () => {
+    try {
+      const response = await fetch('/api/auth/session', {
+        method: 'DELETE',
+        credentials: 'same-origin',
+      });
+
+      if (!response.ok) {
+        console.error('Logout API failed:', response.status);
+      }
+    } catch (error) {
+      console.error('Logout failed:', error);
+    } finally {
+      localStorage.clear();
+      sessionStorage.clear();
+
+      window.location.replace(
+        process.env.NEXT_PUBLIC_LOGIN_PORTAL_URL ||
+        'https://staging.sgs.swais.in'
+      );
+    }
   };
 
   const menuItems = [
-    { id: 'teachers', name: 'Teachers', icon: BookOpen, path: '/admin/teachers', color: 'from-green-500 to-emerald-500' },
-    { id: 'students', name: 'Students', icon: Users, path: '/admin/students', color: 'from-blue-500 to-cyan-500' },
-    { id: 'timetable', name: 'Timetable', icon: Calendar, path: '/admin/timetable', color: 'from-orange-500 to-red-500' },
-    { id: 'others', name: 'Others', icon: Settings, path: '/admin/others', color: 'from-purple-500 to-pink-500' },
+    {
+      id: 'teachers',
+      name: 'Teachers',
+      icon: BookOpen,
+      path: '/admin/teachers',
+      color: 'from-green-500 to-emerald-500'
+    },
+    {
+      id: 'students',
+      name: 'Students',
+      icon: Users,
+      path: '/admin/students',
+      color: 'from-blue-500 to-cyan-500'
+    },
+    {
+      id: 'timetable',
+      name: 'Timetable',
+      icon: Calendar,
+      path: '/admin/timetable',
+      color: 'from-orange-500 to-red-500'
+    },
+    {
+      id: 'others',
+      name: 'Others',
+      icon: Settings,
+      path: '/admin/others',
+      color: 'from-purple-500 to-pink-500'
+    },
   ];
 
-  // Shared sidebar content
   const SidebarContent = ({ isMobile = false }) => {
     const isExpanded = isMobile ? true : sidebarOpen;
+
     return (
       <>
         <div className="p-6">
           <div className="flex items-center justify-between mb-8">
             {isExpanded && (
-              <motion.div 
+              <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 className="flex flex-col items-center w-full"
@@ -117,14 +175,20 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                     priority
                   />
                 </div>
+
                 <div className="text-center mt-2">
-                  <h1 className="text-white font-bold text-xl">SGS High School</h1>
-                  <p className="text-white/40 text-[10px] uppercase tracking-wider">Admin Portal</p>
+                  <h1 className="text-white font-bold text-xl">
+                    SGS High School
+                  </h1>
+                  <p className="text-white/40 text-[10px] uppercase tracking-wider">
+                    Admin Portal
+                  </p>
                 </div>
               </motion.div>
             )}
+
             {!isExpanded && (
-              <button 
+              <button
                 onClick={() => setSidebarOpen(!sidebarOpen)}
                 className="text-white/70 hover:text-white transition-colors"
               >
@@ -136,19 +200,22 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           <nav className="space-y-2 mt-4">
             {menuItems.map((item) => {
               const isActive = pathname === item.path;
+
               return (
                 <Link href={item.path} key={item.id}>
                   <motion.div
                     className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all cursor-pointer ${
-                      isActive 
-                        ? `bg-gradient-to-r ${item.color} text-white shadow-lg` 
+                      isActive
+                        ? `bg-gradient-to-r ${item.color} text-white shadow-lg`
                         : 'text-white/60 hover:text-white hover:bg-white/10'
                     }`}
                     whileHover={{ x: 5 }}
                     whileTap={{ scale: 0.98 }}
                   >
                     <item.icon size={20} />
-                    {isExpanded && <span className="font-medium">{item.name}</span>}
+                    {isExpanded && (
+                      <span className="font-medium">{item.name}</span>
+                    )}
                   </motion.div>
                 </Link>
               );
@@ -156,47 +223,44 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           </nav>
         </div>
 
-        {/* Logout Button */}
         <div className="absolute bottom-12 left-0 right-0 px-6">
           <button
             onClick={handleLogout}
             className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-white/60 hover:text-white hover:bg-white/10 transition-all"
           >
             <LogOut size={20} />
-            {isExpanded && <span className="font-medium">Logout</span>}
+            {isExpanded && (
+              <span className="font-medium">Logout</span>
+            )}
           </button>
         </div>
       </>
     );
   };
 
-  // ✅ 1. SHOW LOADING SCREEN WHILE CHECKING AUTH
+  // Loading screen
   if (isCheckingAuth) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 flex items-center justify-center">
         <div className="flex flex-col items-center gap-4">
           <div className="w-12 h-12 border-4 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
-          <p className="text-white font-medium animate-pulse">Verifying Secure Session...</p>
+          <p className="text-white font-medium animate-pulse">
+            Verifying Secure Session...
+          </p>
         </div>
       </div>
     );
   }
 
-  // ✅ 2. PREVENT UI FLASH IF NOT AUTHENTICATED
   if (!isAuthenticated) {
-    return null; // The useEffect above is already redirecting them to the portal
+    return null;
   }
 
-  // ✅ 3. RENDER DASHBOARD IF AUTHENTICATED
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900">
-      {/* ✅ Wrap the TokenHandler in Suspense to prevent Next.js build errors */}
-      <Suspense fallback={null}>
-        <TokenHandler />
-      </Suspense>
 
-      {/* DESKTOP SIDEBAR */}
-      <motion.aside 
+      {/* Desktop Sidebar */}
+      <motion.aside
         initial={false}
         animate={{ width: sidebarOpen ? '280px' : '80px' }}
         className="hidden lg:block fixed left-0 top-0 h-full bg-white/5 backdrop-blur-xl border-r border-white/10 z-50"
@@ -204,7 +268,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         <SidebarContent isMobile={false} />
       </motion.aside>
 
-      {/* MOBILE SIDEBAR DRAWER */}
+      {/* Mobile Sidebar */}
       <AnimatePresence>
         {mobileSidebarOpen && (
           <>
@@ -215,6 +279,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               className="lg:hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-[60]"
               onClick={() => setMobileSidebarOpen(false)}
             />
+
             <motion.aside
               initial={{ x: '-100%' }}
               animate={{ x: 0 }}
@@ -228,13 +293,14 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               >
                 <X size={22} />
               </button>
+
               <SidebarContent isMobile={true} />
             </motion.aside>
           </>
         )}
       </AnimatePresence>
 
-      {/* MAIN CONTENT */}
+      {/* Main Content */}
       <main
         className={`transition-all duration-300 ${
           sidebarOpen ? 'lg:ml-[280px]' : 'lg:ml-[80px]'
@@ -254,8 +320,11 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 <div className="min-w-0">
                   <h2 className="text-lg sm:text-xl lg:text-2xl font-bold text-white flex items-center gap-2 truncate">
                     <span>👋</span>
-                    <span className="truncate">Welcome, Admin!</span>
+                  <span className="truncate">
+  Welcome, {userName}!
+</span>
                   </h2>
+
                   <p className="text-white/50 text-xs sm:text-sm mt-0.5 hidden sm:block">
                     Here's what's happening with SGS School today
                   </p>
@@ -264,13 +333,19 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
               <div className="flex items-center gap-3 flex-shrink-0">
                 <div className="w-10 h-10 sm:w-12 sm:h-12 relative rounded-xl overflow-hidden border border-yellow-400/20">
-                  <Image src="/sgslogo.jpeg" alt="SGS School Logo" fill className="object-cover" />
+                  <Image
+                    src="/sgslogo.jpeg"
+                    alt="SGS School Logo"
+                    fill
+                    className="object-cover"
+                  />
                 </div>
+
                 <div className="text-right hidden sm:block">
                   <p className="text-white text-sm font-bold">SWAIS</p>
                   <p className="text-white/60 text-xs">SARASWATI</p>
                 </div>
-              </div> 
+              </div>
             </div>
           </div>
         </div>
@@ -280,7 +355,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         </div>
       </main>
 
-      {/* Logout Confirmation Modal */}
+      {/* Logout Confirmation */}
       <ConfirmModal
         isOpen={showLogoutConfirm}
         title="Logout?"

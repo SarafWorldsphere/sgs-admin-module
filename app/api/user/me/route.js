@@ -1,21 +1,28 @@
 import { NextResponse } from 'next/server';
 import { sql } from '../../../../lib/db';
-import jwt from 'jsonwebtoken';
+import { verifyAdminToken } from '../../../../lib/auth-verify';
 
 export async function GET(request) {
+  const auth = await verifyAdminToken(request);
+
+if (!auth) {
+  return NextResponse.json(
+    { error: 'Unauthorized' },
+    { status: 401 }
+  );
+}
   try {
     const authHeader = request.headers.get('authorization');
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const token = authHeader.split(' ')[1];
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'your-secret-key');
+   
     
     const users = await sql`
       SELECT user_id, username, email, role, school_id, is_active
       FROM sgs_users_masters
-      WHERE user_id = ${decoded.userId} AND is_active = true
+    WHERE user_id = ${auth.userId} AND is_active = true
     `;
 
     if (users.length === 0) {

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { sql } from '../../../lib/db';
+import { sql, withTransaction } from '../../../lib/db';
 import { verifyAdminToken } from '../../../lib/auth-verify';
 
 // ============================================================================
@@ -203,6 +203,19 @@ export async function POST(request) {
     if (guardian_email && !isGmailEmail(guardian_email)) {
       return NextResponse.json({ error: 'Guardian email must be a @gmail.com address.' }, { status: 400 });
     }
+    if (parent1_email && !isGmailEmail(parent1_email)) {
+  return NextResponse.json(
+    { error: 'Parent 1 email must be a valid @gmail.com address.' },
+    { status: 400 }
+  );
+}
+
+if (parent2_email && !isGmailEmail(parent2_email)) {
+  return NextResponse.json(
+    { error: 'Parent 2 email must be a valid @gmail.com address.' },
+    { status: 400 }
+  );
+}
 
     if (student_email && String(student_email).trim()) {
       const dupe = await sql`
@@ -239,7 +252,7 @@ export async function POST(request) {
 
     const parents = buildParentsFromPayload(body);
 
-    const result = await sql.begin(async (tx) => {
+    const result = await withTransaction(async (tx) => {
       // ✅ FIX: is_active = true on insert so Faculty + Parent can see the student
       const studentRows = await tx`
         INSERT INTO sgs_student_master (
@@ -336,6 +349,19 @@ export async function PUT(request) {
     if (guardian_email && !isGmailEmail(guardian_email)) {
       return NextResponse.json({ error: 'Guardian email must be a @gmail.com address.' }, { status: 400 });
     }
+    if (parent1_email && !isGmailEmail(parent1_email)) {
+  return NextResponse.json(
+    { error: 'Parent 1 email must be a valid @gmail.com address.' },
+    { status: 400 }
+  );
+}
+
+if (parent2_email && !isGmailEmail(parent2_email)) {
+  return NextResponse.json(
+    { error: 'Parent 2 email must be a valid @gmail.com address.' },
+    { status: 400 }
+  );
+}
 
     if (student_email && String(student_email).trim()) {
       const dupe = await sql`
@@ -355,8 +381,7 @@ export async function PUT(request) {
     }
 
     const parents = buildParentsFromPayload(body);
-
-    const result = await sql.begin(async (tx) => {
+const result = await withTransaction(async (tx) => {
       const updatedRows = await tx`
         UPDATE sgs_student_master SET
           full_name = ${full_name},

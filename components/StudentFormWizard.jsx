@@ -142,8 +142,21 @@ const StudentFormWizard = ({ isOpen, onClose, onSuccess, editData, theme = 'dark
       else if (!isValidName(formData.parent1_name)) e.parent1_name = 'Name can only contain letters, spaces, dots, hyphens and apostrophes';
       if (!formData.parent1_phone) e.parent1_phone = 'Parent 1 Phone is required';
       else if (!isValidPhone(formData.parent1_phone)) e.parent1_phone = 'Enter a valid 10-digit mobile number';
-      if (formData.parent1_email && !isValidEmail(formData.parent1_email)) e.parent1_email = 'Please enter a valid email address';
-      if (formData.parent2_name && !isValidName(formData.parent2_name)) e.parent2_name = 'Name can only contain letters, spaces, dots, hyphens and apostrophes';
+    if (formData.parent1_email) {
+  if (!isValidEmail(formData.parent1_email)) {
+    e.parent1_email = 'Please enter a valid email address';
+  } else if (!isGmailEmail(formData.parent1_email)) {
+    e.parent1_email = 'Please enter a valid Gmail address';
+  }
+}
+
+if (formData.parent2_email) {
+  if (!isValidEmail(formData.parent2_email)) {
+    e.parent2_email = 'Please enter a valid email address';
+  } else if (!isGmailEmail(formData.parent2_email)) {
+    e.parent2_email = 'Please enter a valid Gmail address';
+  }
+}
       if (formData.parent2_phone && !isValidPhone(formData.parent2_phone)) e.parent2_phone = 'Enter a valid 10-digit mobile number';
       if (formData.parent2_email && !isValidEmail(formData.parent2_email)) e.parent2_email = 'Please enter a valid email address';
     }
