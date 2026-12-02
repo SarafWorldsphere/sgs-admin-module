@@ -13,7 +13,7 @@ export async function GET(request) {
   try {
         const notices = await sql`
          SELECT * FROM notice_board 
-         ORDER BY created_at DESC
+         ORDER BY created_datetime DESC
         `;
     return NextResponse.json(notices);
   } catch (error) {
@@ -32,7 +32,7 @@ export async function POST(request) {
 
     if (id) {
       const result = await sql`
-        UPDATE sgs_notice_board
+        UPDATE notice_board
         SET
           notice_title = ${title},
           notice_text = ${message},
@@ -79,7 +79,7 @@ export async function PUT(request) {
     }
 
     const result = await sql`
-      UPDATE sgs_notice_board
+      UPDATE notice_board
       SET record_status = ${status}
       WHERE notice_id = ${id}
       RETURNING *
