@@ -2,13 +2,17 @@ import type { Metadata } from 'next';
 import { Inter } from 'next/font/google';
 import './globals.css';
 import { AuthProvider } from './context/AuthContext';
+import { getTenantName } from '../lib/getTenant';
 
 const inter = Inter({ subsets: ['latin'] });
 
-export const metadata: Metadata = {
-  title: 'SGS School Admin Dashboard',
-  description: 'School Management System',
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const tenant = await getTenantName();
+  return {
+    title: `${tenant.name} - Admin`,
+    description: 'School Management System',
+  };
+}
 
 export default function RootLayout({
   children,
