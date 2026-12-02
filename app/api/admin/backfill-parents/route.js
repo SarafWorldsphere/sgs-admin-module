@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { sql } from '../../../../lib/db';
+import { verifyAdminToken } from '../../../../lib/auth-verify';
 
 // ============================================================================
 // Helpers (duplicated from students route — kept inline so this endpoint is
@@ -95,12 +96,15 @@ async function reconcileParents(tx, studentId, parents) {
 
 export async function POST(request) {
   try {
-    // ---- Auth check ----
-    const authHeader = request.headers.get('authorization') || '';
-    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
-    if (!token || token !== process.env.AUTH_SECRET) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+   // ---- Admin JWT Authentication ----
+const admin = await verifyAdminToken(request);
+
+if (!admin) {
+  return NextResponse.json(
+    { error: 'Unauthorized' },
+    { status: 401 }
+  );
+}
 
     const url = new URL(request.url);
     const dryRun = url.searchParams.get('dryRun') === 'true';

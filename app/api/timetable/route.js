@@ -1,147 +1,424 @@
+
 import { NextResponse } from 'next/server';
-import { sql } from '../../../lib/db';
+import { sql, withTransaction } from '../../../lib/db';
 import { verifyAdminToken } from '../../../lib/auth-verify';
 
-const DEFAULT_ACADEMIC_YEAR = '2026-27';
+// Resolve Academic Year from the selected Class and Section.
+async function getAcademicYear(classId, section, db = sql) {
+  const rows = await db`
+    SELECT DISTINCT BTRIM(academic_year) AS academic_year
+    FROM sgs_class_master
+    WHERE class_id = ${classId}
+      AND section_name = ${section}
+      AND (record_status IS NULL OR record_status = 'Active')
+      AND academic_year IS NOT NULL
+      AND BTRIM(academic_year) <> ''
+  `;
 
+  if (rows.length === 0) {
+    return { error: 'Class/Section not found or Academic Year is missing', status: 404 };
+  }
+
+  if (rows.length > 1) {
+    return { error: 'Multiple Academic Years found for this Class/Section', status: 409 };
+  }
+
+  return { academicYear: rows[0].academic_year };
+}
+
+// GET: Load timetable for selected Class and Section.
 export async function GET(request) {
-  // 🛑 1. SECURITY CHECK (Synchronous - no await needed if using jsonwebtoken.verify)
-  const auth = verifyAdminToken(request);
-  if (!auth.valid) {
-    return NextResponse.json({ error: auth.error || 'Unauthorized' }, { status: 401 });
+  const auth = await verifyAdminToken(request);
+
+  if (!auth) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   try {
     const { searchParams } = new URL(request.url);
-    const classIdParam = searchParams.get('class_id');
-    const sectionParam = searchParams.get('section');
-    const academicYear = (searchParams.get('academic_year') || DEFAULT_ACADEMIC_YEAR).trim();
 
-    if (!classIdParam || !sectionParam) {
-      return NextResponse.json({ error: 'class_id and section are required' }, { status: 400 });
+    const classId = Number(searchParams.get('class_id'));
+    const section = searchParams.get('section')?.trim();
+
+    if (!Number.isInteger(classId) || classId <= 0 || !section) {
+      return NextResponse.json(
+        { error: 'Valid class_id and section are required' },
+        { status: 400 }
+      );
     }
-    const classId = parseInt(classIdParam, 10);
-    const section = sectionParam.trim();
 
-    // 1. Get periods
+    const yearResult = await getAcademicYear(classId, section);
+
+    if (yearResult.error) {
+      return NextResponse.json(
+        { error: yearResult.error },
+        { status: yearResult.status }
+      );
+    }
+
+    const academicYear = yearResult.academicYear;
+
+    // Fetch active periods for the selected Academic Year.
     const periodRows = await sql`
-      SELECT period_id, period_no, period_label, start_time, end_time, is_teaching
+      SELECT
+        period_id,
+        period_no,
+        period_label,
+        start_time,
+        end_time,
+        is_teaching
       FROM sgs_period_master
-      WHERE academic_year = ${academicYear} AND schedule_type = 'full'
+      WHERE academic_year = ${academicYear}
+        AND schedule_type = 'full'
         AND (record_status IS NULL OR record_status = 'Active')
       ORDER BY period_no
     `;
 
-    // 2. Get slots (now including activity_type)
+    // Fetch timetable slots and teacher names together.
     const slotRows = await sql`
-      SELECT day_of_week, period_no, subject_name, teacher_id, activity_type
-      FROM sgs_timetable
-      WHERE academic_year = ${academicYear} AND class_id = ${classId} AND section = ${section}
-        AND (record_status IS NULL OR record_status = 'Active')
-      ORDER BY day_of_week, period_no
+      SELECT
+        t.day_of_week,
+        t.period_no,
+        t.subject_name,
+        t.teacher_id,
+        t.activity_type,
+        tm.full_name AS teacher_name
+      FROM sgs_timetable t
+      LEFT JOIN sgs_teacher_master tm
+        ON tm.teacher_id = t.teacher_id
+      WHERE t.academic_year = ${academicYear}
+        AND t.class_id = ${classId}
+        AND t.section = ${section}
+        AND (t.record_status IS NULL OR t.record_status = 'Active')
+      ORDER BY t.day_of_week, t.period_no
     `;
 
-    // 3. Get teacher names
-    const teacherIds = Array.from(new Set(slotRows.map((r) => r.teacher_id).filter(Boolean)));
-    let teacherNameById = new Map();
-    if (teacherIds.length > 0) {
-      const teacherRows = await sql`
-        SELECT teacher_id, full_name FROM sgs_teacher_master WHERE teacher_id IN ${sql(teacherIds)}
-      `;
-      teacherNameById = new Map(teacherRows.map((t) => [t.teacher_id, t.full_name]));
-    }
-
-    // 4. Group by day
     const byDay = new Map();
-    for (const r of slotRows) {
-      if (!byDay.has(r.day_of_week)) byDay.set(r.day_of_week, []);
-      byDay.get(r.day_of_week).push({
-        period_no: r.period_no,
-        subject_name: r.subject_name,
-        activity_type: r.activity_type,
-        teacher_id: r.teacher_id,
-        teacher_name: teacherNameById.get(r.teacher_id) || null,
+
+    for (const row of slotRows) {
+      if (!byDay.has(row.day_of_week)) {
+        byDay.set(row.day_of_week, []);
+      }
+
+      byDay.get(row.day_of_week).push({
+        period_no: row.period_no,
+        subject_name: row.subject_name,
+        activity_type: row.activity_type,
+        teacher_id: row.teacher_id,
+        teacher_name: row.teacher_name || null,
       });
     }
 
-    const dayNames = { 1: 'Monday', 2: 'Tuesday', 3: 'Wednesday', 4: 'Thursday', 5: 'Friday', 6: 'Saturday' };
-    const days = [1, 2, 3, 4, 5, 6].map((dow) => ({
-      day_of_week: dow,
-      day_name: dayNames[dow],
-      slots: byDay.get(dow) || [],
+    // Database constraint allows day_of_week values from 1 to 6.
+    const dayNames = {
+      1: 'Monday',
+      2: 'Tuesday',
+      3: 'Wednesday',
+      4: 'Thursday',
+      5: 'Friday',
+      6: 'Saturday',
+    };
+
+    const days = [1, 2, 3, 4, 5, 6].map((day) => ({
+      day_of_week: day,
+      day_name: dayNames[day],
+      slots: byDay.get(day) || [],
     }));
 
     return NextResponse.json({
-      academic_year: academicYear, class_id: classId, section, schedule_type: 'full',
-      periods: periodRows.map((p) => ({
-        period_id: p.period_id,
-        period_no: p.period_no, label: p.period_label,
-        start_time: p.start_time ? String(p.start_time).slice(0, 5) : null,
-        end_time: p.end_time ? String(p.end_time).slice(0, 5) : null,
-        is_teaching: p.is_teaching === true,
+      academic_year: academicYear,
+      class_id: classId,
+      section,
+      schedule_type: 'full',
+      periods: periodRows.map((period) => ({
+        period_id: period.period_id,
+        period_no: period.period_no,
+        label: period.period_label,
+        start_time: period.start_time
+          ? String(period.start_time).slice(0, 5)
+          : null,
+        end_time: period.end_time
+          ? String(period.end_time).slice(0, 5)
+          : null,
+        is_teaching: period.is_teaching === true,
       })),
       days,
     });
+
   } catch (error) {
     console.error('Timetable GET Error:', error);
-    return NextResponse.json({ error: 'Could not load timetable.' }, { status: 500 });
+
+    return NextResponse.json(
+      { error: 'Could not load timetable.' },
+      { status: 500 }
+    );
   }
 }
 
+// PUT: Validate and save the complete timetable for a Class and Section.
 export async function PUT(request) {
-  // 🛑 1. SECURITY CHECK
-  const auth = verifyAdminToken(request);
-  if (!auth.valid) {
-    return NextResponse.json({ error: auth.error || 'Unauthorized' }, { status: 401 });
+  const auth = await verifyAdminToken(request);
+
+  if (!auth) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   try {
     const body = await request.json();
-    const { academic_year, class_id, section, slots } = body;
-    const year = (academic_year || DEFAULT_ACADEMIC_YEAR).trim();
-    const classId = parseInt(class_id, 10);
-    const sectionStr = String(section).trim();
 
-    if (!Array.isArray(slots)) return NextResponse.json({ error: 'slots array required' }, { status: 400 });
+    const classId = Number(body.class_id);
+    const section = String(body.section || '').trim();
+    const slots = body.slots;
 
+    if (!Number.isInteger(classId) || classId <= 0 || !section) {
+      return NextResponse.json(
+        { error: 'Valid class_id and section are required' },
+        { status: 400 }
+      );
+    }
+
+    if (!Array.isArray(slots)) {
+      return NextResponse.json(
+        { error: 'slots array is required' },
+        { status: 400 }
+      );
+    }
+
+    // Resolve Academic Year from database, not from frontend input.
+    const yearResult = await getAcademicYear(classId, section);
+
+    if (yearResult.error) {
+      return NextResponse.json(
+        { error: yearResult.error },
+        { status: yearResult.status }
+      );
+    }
+
+    const academicYear = yearResult.academicYear;
+
+    // Normalize and validate incoming slots.
     const normalizedSlots = [];
-    for (const s of slots) {
-      const dow = parseInt(s.day_of_week, 10);
-      const pno = parseInt(s.period_no, 10);
-      if (isNaN(dow) || dow < 1 || dow > 6 || isNaN(pno)) {
-         return NextResponse.json({ error: `Invalid day/period` }, { status: 400 });
+    const slotKeys = new Set();
+
+    for (let index = 0; index < slots.length; index++) {
+      const slot = slots[index];
+
+      const day = Number(slot.day_of_week);
+      const period = Number(slot.period_no);
+      const subject = String(slot.subject_name || '').trim();
+      const teacherId = String(slot.teacher_id || '').trim();
+      const activityType = slot.activity_type
+        ? String(slot.activity_type).trim()
+        : null;
+
+      if (!Number.isInteger(day) || day < 1 || day > 6) {
+        return NextResponse.json(
+          { error: `Invalid day_of_week in slot ${index + 1}` },
+          { status: 400 }
+        );
       }
+
+      if (!Number.isInteger(period) || period < 0) {
+        return NextResponse.json(
+          { error: `Invalid period_no in slot ${index + 1}` },
+          { status: 400 }
+        );
+      }
+
+      if (!subject || !teacherId) {
+        return NextResponse.json(
+          {
+            error: `Subject and Teacher are required in slot ${index + 1}`,
+          },
+          { status: 400 }
+        );
+      }
+
+      const key = `${day}-${period}`;
+
+      if (slotKeys.has(key)) {
+        return NextResponse.json(
+          {
+            error: `Duplicate timetable slot: Day ${day}, Period ${period}`,
+          },
+          { status: 400 }
+        );
+      }
+
+      slotKeys.add(key);
+
       normalizedSlots.push({
-        day_of_week: dow,
-        period_no: pno,
-        subject_name: String(s.subject_name).trim(),
-        teacher_id: String(s.teacher_id).trim(),
-        activity_type: s.activity_type || null,
+        day_of_week: day,
+        period_no: period,
+        subject_name: subject,
+        teacher_id: teacherId,
+        activity_type: activityType,
       });
     }
 
-    // Check for clashes (omitted for brevity, keep your existing clash check here!)
-    // ... [INSERT YOUR CLASH CHECK LOGIC HERE] ...
+    // All validations and writes happen in one tenant-aware transaction.
+    const result = await withTransaction(async (tx) => {
+      // 1. Confirm that all requested periods exist for this Academic Year.
+      const periodRows = await tx`
+        SELECT period_no
+        FROM sgs_period_master
+        WHERE academic_year = ${academicYear}
+          AND schedule_type = 'full'
+          AND (record_status IS NULL OR record_status = 'Active')
+      `;
 
-    await sql.begin(async (tx) => {
-      await tx`DELETE FROM sgs_timetable WHERE academic_year = ${year} AND class_id = ${classId} AND section = ${sectionStr}`;
-      
-      for (const s of normalizedSlots) {
+      const validPeriods = new Set(
+        periodRows.map((row) => Number(row.period_no))
+      );
+
+      for (const slot of normalizedSlots) {
+        if (!validPeriods.has(slot.period_no)) {
+          return {
+            error: `Period ${slot.period_no} does not exist for Academic Year ${academicYear}`,
+            status: 400,
+          };
+        }
+      }
+
+      // 2. Validate teacher-subject assignment.
+      // Activities are exempt from subject mapping, but still require
+      // a teacher_id because the timetable schema declares it NOT NULL.
+      for (const slot of normalizedSlots) {
+        if (slot.activity_type) {
+          continue;
+        }
+
+        const assignment = await tx`
+          SELECT map_id
+          FROM sgs_teacher_class_map
+          WHERE teacher_id = ${slot.teacher_id}
+            AND class_id = ${classId}
+            AND section = ${section}
+            AND subject_name = ${slot.subject_name}
+            AND (record_status IS NULL OR record_status = 'Active')
+          LIMIT 1
+        `;
+
+        if (assignment.length === 0) {
+          return {
+            error: `Teacher ${slot.teacher_id} is not assigned to ${slot.subject_name} for this Class/Section`,
+            status: 400,
+          };
+        }
+      }
+
+      // 3. Check teacher clashes against other classes/sections.
+      // Same class/section is excluded because its old timetable
+      // will be replaced by this request.
+      const conflicts = [];
+
+      for (const slot of normalizedSlots) {
+        const clashRows = await tx`
+          SELECT
+            t.class_id,
+            t.section,
+            t.day_of_week,
+            t.period_no,
+            t.subject_name
+          FROM sgs_timetable t
+          WHERE t.academic_year = ${academicYear}
+            AND t.teacher_id = ${slot.teacher_id}
+            AND t.day_of_week = ${slot.day_of_week}
+            AND t.period_no = ${slot.period_no}
+            AND t.class_id <> ${classId}
+            AND (t.record_status IS NULL OR t.record_status = 'Active')
+          LIMIT 1
+        `;
+
+        if (clashRows.length > 0) {
+          const clash = clashRows[0];
+
+          conflicts.push({
+            teacher_id: slot.teacher_id,
+            day_of_week: slot.day_of_week,
+            period_no: slot.period_no,
+            conflicting_class_id: clash.class_id,
+            conflicting_section: clash.section,
+            message: `Teacher ${slot.teacher_id} is already assigned to another class on Day ${slot.day_of_week}, Period ${slot.period_no}`,
+          });
+        }
+      }
+
+      // Reject the entire request if any teacher clash is found.
+      if (conflicts.length > 0) {
+        return {
+          error: 'Teacher timetable conflicts found. No changes were saved.',
+          status: 409,
+          conflicts,
+        };
+      }
+
+      // 4. Delete existing timetable rows for this Class/Section.
+      await tx`
+        DELETE FROM sgs_timetable
+        WHERE academic_year = ${academicYear}
+          AND class_id = ${classId}
+          AND section = ${section}
+      `;
+
+      // 5. Insert the complete new timetable.
+      for (const slot of normalizedSlots) {
         await tx`
           INSERT INTO sgs_timetable (
-            academic_year, class_id, section, day_of_week, period_no, 
-            subject_name, teacher_id, activity_type, record_status
-          ) VALUES (
-            ${year}, ${classId}, ${sectionStr}, ${s.day_of_week}, ${s.period_no},
-            ${s.subject_name}, ${s.teacher_id}, ${s.activity_type}, 'Active'
+            academic_year,
+            class_id,
+            section,
+            day_of_week,
+            period_no,
+            subject_name,
+            teacher_id,
+            activity_type,
+            record_status
+          )
+          VALUES (
+            ${academicYear},
+            ${classId},
+            ${section},
+            ${slot.day_of_week},
+            ${slot.period_no},
+            ${slot.subject_name},
+            ${slot.teacher_id},
+            ${slot.activity_type},
+            'Active'
           )
         `;
       }
+
+      return {
+        success: true,
+        saved: normalizedSlots.length,
+      };
     });
 
-    return NextResponse.json({ success: true, saved: normalizedSlots.length });
+    if (result.error) {
+      return NextResponse.json(
+        {
+          error: result.error,
+          conflicts: result.conflicts || [],
+        },
+        { status: result.status || 400 }
+      );
+    }
+
+    return NextResponse.json({
+      success: true,
+      academic_year: academicYear,
+      class_id: classId,
+      section,
+      saved: result.saved,
+    });
+
   } catch (error) {
     console.error('Timetable PUT Error:', error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+
+    return NextResponse.json(
+      { error: 'Could not save timetable. No partial changes were committed.' },
+      { status: 500 }
+    );
   }
 }
