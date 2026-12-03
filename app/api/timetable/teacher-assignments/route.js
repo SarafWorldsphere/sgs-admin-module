@@ -1,5 +1,10 @@
 import { NextResponse } from 'next/server';
 import { sql } from '../../../../lib/db';
+import {
+  getAuthenticatedTenantId,
+  requireTenantColumn,
+  tenantErrorResponse,
+} from '../../../../lib/timetable-tenant';
 
 // ============================================================================
 // GET /api/timetable/teacher-assignments
@@ -17,6 +22,16 @@ import { sql } from '../../../../lib/db';
 
 export async function GET(request) {
   try {
+    const auth = await getAuthenticatedTenantId(request);
+    if (auth.error) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
+    }
+    const { tenantId } = auth;
+    await Promise.all([
+      requireTenantColumn('teacher_class_subject_map'),
+      requireTenantColumn('teacher_master'),
+    ]);
+
     const { searchParams } = new URL(request.url);
     const classIdParam = searchParams.get('class_id');
     const sectionParam = searchParams.get('section');
@@ -45,13 +60,18 @@ export async function GET(request) {
     // app/api/teacher-class-map/route.js already had the right name.
     const rows = await sql`
       SELECT 
-        m.teacher_id,
+        m.teacher_id::text AS teacher_id,
         m.subject_name,
         m.is_class_teacher,
-        t.full_name as teacher_name
-      FROM teacher_class_subject_map m
-      LEFT JOIN teacher_master t ON t.teacher_id = m.teacher_id
-      WHERE m.class_id = ${classId}
+        t.full_name as teacher_name,
+        t.teacher_code
+      FROM public.teacher_class_subject_map m
+      JOIN public.teacher_master t
+        ON t.teacher_id = m.teacher_id
+        AND t.tenant_id = ${tenantId}
+        AND t.is_active = true
+      WHERE m.tenant_id = ${tenantId}
+        AND m.class_id = ${classId}
         AND m.section = ${section}
         AND (m.is_active IS NULL OR m.is_active)
       ORDER BY m.subject_name, m.teacher_id
@@ -60,6 +80,7 @@ export async function GET(request) {
     const assignments = rows.map((r) => ({
       teacher_id: r.teacher_id,
       teacher_name: r.teacher_name || null,
+      teacher_code: r.teacher_code || null,
       subject_name: r.subject_name,
       is_class_teacher: r.is_class_teacher === true,
     }));
@@ -67,9 +88,10 @@ export async function GET(request) {
     return NextResponse.json({ assignments });
   } catch (error) {
     console.error('Error fetching teacher assignments:', error);
+    const scopedError = tenantErrorResponse(error);
     return NextResponse.json(
-      { error: 'Could not load teacher assignments. Please try again.' },
-      { status: 500 }
+      { error: scopedError?.message || 'Could not load teacher assignments. Please try again.' },
+      { status: scopedError?.status || 500 }
     );
   }
 }

@@ -5,6 +5,7 @@ import { ArrowLeft, Plus, X, Check } from 'lucide-react';
 import AlertModal from './AlertModal';
 import { isValidName, isValidEmail, isGmailEmail, isValidPhone, normalizePhone } from '../lib/validators';
 import { formatClassName } from '../lib/format-class-name';
+import { fetchWithAuth } from '../lib/fetchWithAuth';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || '/admin/api';
 
@@ -42,7 +43,7 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
     const cid = String(classId);
     if (sectionsByClass[cid]) return;
     try {
-      const res = await fetch(`${API_BASE_URL}/sections?class_id=${cid}`);
+      const res = await fetchWithAuth(`${API_BASE_URL}/sections?class_id=${cid}`);
       const data = await res.json();
       const sections = Array.isArray(data?.sections) ? data.sections : [];
       setSectionsByClass((prev) => ({ ...prev, [cid]: sections }));
@@ -57,8 +58,8 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
     (async () => {
       try {
         const [clsRes, subjRes] = await Promise.all([
-          fetch(`${API_BASE_URL}/classes`),
-          fetch(`${API_BASE_URL}/subjects`),
+          fetchWithAuth(`${API_BASE_URL}/classes`),
+          fetchWithAuth(`${API_BASE_URL}/subjects`),
         ]);
         const clsData = await clsRes.json();
         const subjData = await subjRes.json();
@@ -75,7 +76,7 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
     if (mode !== 'add') return;
     (async () => {
       try {
-        const res = await fetch(`${API_BASE_URL}/generate-id?type=teacher`);
+        const res = await fetchWithAuth(`${API_BASE_URL}/generate-id?type=teacher`);
         const data = await res.json();
         if (data.id) setFormData((prev) => ({ ...prev, teacher_id: data.id }));
       } catch (err) {
@@ -92,8 +93,8 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
         setLoading(true);
 
         const [tRes, mRes] = await Promise.all([
-          fetch(`${API_BASE_URL}/teachers`),
-          fetch(`${API_BASE_URL}/teacher-class-map?teacher_id=${encodeURIComponent(teacherId)}`),
+          fetchWithAuth(`${API_BASE_URL}/teachers`),
+          fetchWithAuth(`${API_BASE_URL}/teacher-class-map?teacher_id=${encodeURIComponent(teacherId)}`),
         ]);
         const teachers = await tRes.json();
         const mapRows = await mRes.json();
@@ -317,23 +318,16 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
       const url = `${API_BASE_URL}/teachers`;
       const method = mode === 'edit' ? 'PUT' : 'POST';
 
-      const response = await fetch(url, {
+      await fetchWithAuth(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
 
-      const data = await response.json();
-
-      if (response.ok) {
-        // success → go back to list
-        if (typeof onSuccess === 'function') onSuccess();
-      } else {
-        showAlert(data.error || 'Failed to save teacher', 'error', 'Could Not Save');
-      }
+      if (typeof onSuccess === 'function') onSuccess();
     } catch (err) {
       console.error('Error saving teacher:', err);
-      showAlert('A network error occurred. Please try again.', 'error', 'Network Error');
+      showAlert(err.message || 'Could not save teacher. Please try again.', 'error', 'Could Not Save');
     } finally {
       setSaving(false);
     }
