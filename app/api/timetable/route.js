@@ -5,10 +5,10 @@ import { verifyAdminToken } from '../../../lib/auth-verify';
 const DEFAULT_ACADEMIC_YEAR = '2026-27';
 
 export async function GET(request) {
-  // 🛑 1. SECURITY CHECK (Synchronous - no await needed if using jsonwebtoken.verify)
+  // 🛑 1. SECURITY CHECK
   const auth = verifyAdminToken(request);
-  if (!auth.valid) {
-    return NextResponse.json({ error: auth.error || 'Unauthorized' }, { status: 401 });
+  if (!auth) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   try {
@@ -91,8 +91,8 @@ export async function GET(request) {
 export async function PUT(request) {
   // 🛑 1. SECURITY CHECK
   const auth = verifyAdminToken(request);
-  if (!auth.valid) {
-    return NextResponse.json({ error: auth.error || 'Unauthorized' }, { status: 401 });
+  if (!auth) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   try {

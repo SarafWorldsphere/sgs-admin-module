@@ -19,7 +19,7 @@ import { verifyAdminToken } from '../../../../lib/auth-verify'; // ✅ Import
 export async function GET(request) {
     // ✅ Verify token
   const auth = verifyAdminToken(request);
-  if (!auth.valid) return NextResponse.json({ error: auth.error }, { status: 401 });
+  if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   try {
     const { searchParams } = new URL(request.url);
     const classIdParam = searchParams.get('class_id');

@@ -23,6 +23,25 @@ GOOGLE_CLIENT_SECRET=your_custom_google_client_secret_here
 NODE_ENV=development
 ```
 
+## SGS frontend JWT sign-in
+
+The admin dashboard uses the login flow in `SarafWorldsphere/sgs-frontend` on `main`:
+
+1. The portal authenticates the user with Google or phone OTP and verifies that the account has the **School Admin** role.
+2. The portal calls this app's `POST /api/auth/sso-token` endpoint with the user's verified email/phone and the shared `SGS_SSO_SECRET`.
+3. This app checks that the account is active and has an active admin role, then signs a one-day JWT with its private `JWT_SECRET`.
+4. The portal redirects to the configured admin dashboard URL with `?token=...`. The dashboard stores the token for the tab, removes it from the address bar, and sends it as a bearer token to protected APIs.
+
+Configure this app's root environment using [.env.example](./.env.example). Configure the portal deployment with:
+
+```env
+SGS_ADMIN_SSO_URL=https://<admin-host>/api/auth/sso-token
+SGS_SSO_SECRET=<same value as the admin app's SGS_SSO_SECRET>
+NEXT_PUBLIC_SCHOOL_ADMIN_DASHBOARD_URL=https://<admin-host>/admin/students
+```
+
+Do not share `JWT_SECRET` with the portal. Only `SGS_SSO_SECRET` is shared between deployments. Set `NEXT_PUBLIC_LOGIN_PORTAL_URL` to the portal's public URL; session expiry returns to its sign-in page, while logout calls its `/logout` endpoint to end the portal's NextAuth session too.
+
 ## 🔷 How to Get Google OAuth Credentials
 In order to run and operate the login systems natively, valid internal Google Cloud authorizations are necessary. Follow these step-by-step operations specifically to retrieve functional keys. 
 1. Go directly to your Google Cloud Console.

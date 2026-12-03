@@ -4,7 +4,7 @@ import { verifyAdminToken } from '../../../../lib/auth-verify';
 
 export async function POST(request) {
   const auth = verifyAdminToken(request);
-  if (!auth.valid) return NextResponse.json({ error: auth.error }, { status: 401 });
+  if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   try {
     const { academic_year, label, start_time, end_time } = await request.json();
@@ -47,7 +47,7 @@ export async function POST(request) {
 
 export async function DELETE(request) {
   const auth = verifyAdminToken(request);
-  if (!auth.valid) return NextResponse.json({ error: auth.error }, { status: 401 });
+  if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   try {
     const { searchParams } = new URL(request.url);

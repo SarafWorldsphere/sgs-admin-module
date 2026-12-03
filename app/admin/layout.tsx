@@ -1,7 +1,7 @@
 'use client';
 
-import { useState, useEffect, Suspense } from 'react';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useState, useEffect } from 'react';
+import { usePathname } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import ConfirmModal from '../../components/ConfirmModal';
 import { 
@@ -16,24 +16,8 @@ import {
 import Image from 'next/image';
 import Link from 'next/link';
 
-// ✅ Inner component to safely handle search params without crashing the layout
-function TokenHandler() {
-  const searchParams = useSearchParams();
-  const router = useRouter();
-  const pathname = usePathname();
-
-  useEffect(() => {
-    const token = searchParams.get('token');
-    if (token) {
-      // Save to sessionStorage
-      sessionStorage.setItem('admin_token', token);
-      // Clean the URL so the token is not visible in the address bar
-      router.replace(pathname);
-    }
-  }, [searchParams, router, pathname]);
-
-  return null;
-}
+const LOGIN_PORTAL_URL =
+  process.env.NEXT_PUBLIC_LOGIN_PORTAL_URL || 'http://127.0.0.1:3000';
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   // Desktop: sidebar is expanded (280px) or collapsed (80px)
@@ -46,31 +30,53 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   // ✅ AUTH GUARD STATE
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
+  const [authError, setAuthError] = useState('');
 
   // ✅ AUTH GUARD LOGIC
   useEffect(() => {
-    // We check sessionStorage. If the token isn't there, we kick them out.
-    // Note: We wait a tiny bit to allow the TokenHandler to process the URL token if it exists.
-    const checkAuth = () => {
-      const token = sessionStorage.getItem('admin_token');
-      
-      // If there's a token in the URL, we let TokenHandler handle it (it will save to sessionStorage).
-      // We can check the URL directly here to avoid a redirect before TokenHandler runs.
-      const urlParams = new URLSearchParams(window.location.search);
-      const urlToken = urlParams.get('token');
+    let active = true;
 
-      if (token || urlToken) {
-        setIsAuthenticated(true);
-      } else {
-        // No token -> Redirect to portal
-        // Replace this URL with your actual login portal URL
-        window.location.href = process.env.NEXT_PUBLIC_LOGIN_PORTAL_URL || 'https://staging.sgs.swais.in';
+    const checkAuth = async () => {
+      const url = new URL(window.location.href);
+      const urlToken = url.searchParams.get('token');
+
+      if (urlToken) {
+        sessionStorage.setItem('admin_token', urlToken);
+        url.searchParams.delete('token');
+        window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
       }
-      setIsCheckingAuth(false);
+
+      try {
+        const token = sessionStorage.getItem('admin_token');
+        if (!token) {
+          window.location.replace(LOGIN_PORTAL_URL);
+          return;
+        }
+
+        const response = await fetch('/api/auth/verify-token', {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+
+        if (!response.ok) {
+          sessionStorage.removeItem('admin_token');
+          window.location.replace(LOGIN_PORTAL_URL);
+          return;
+        }
+
+        if (active) setIsAuthenticated(true);
+      } catch (error) {
+        console.error('Unable to verify admin session:', error);
+        setAuthError('Unable to verify your sign-in. Please refresh or try again.');
+      } finally {
+        if (active) setIsCheckingAuth(false);
+      }
     };
 
-    checkAuth();
-  }, [pathname]);
+    void checkAuth();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Auto-close mobile drawer on route change
   useEffect(() => {
@@ -82,10 +88,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   };
 
   const confirmLogout = () => {
-    localStorage.clear();
-    sessionStorage.clear();
-    // Redirect to external portal URL
-    window.location.href = process.env.NEXT_PUBLIC_LOGIN_PORTAL_URL || 'https://staging.sgs.swais.in';
+    sessionStorage.removeItem('admin_token');
+    window.location.replace(`${LOGIN_PORTAL_URL.replace(/\/$/, '')}/logout`);
   };
 
   const menuItems = [
@@ -182,6 +186,23 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     );
   }
 
+  if (authError) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 flex items-center justify-center p-4">
+        <div className="text-center text-white">
+          <p>{authError}</p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="mt-4 rounded-lg bg-blue-600 px-4 py-2 font-semibold"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   // ✅ 2. PREVENT UI FLASH IF NOT AUTHENTICATED
   if (!isAuthenticated) {
     return null; // The useEffect above is already redirecting them to the portal
@@ -190,11 +211,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   // ✅ 3. RENDER DASHBOARD IF AUTHENTICATED
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900">
-      {/* ✅ Wrap the TokenHandler in Suspense to prevent Next.js build errors */}
-      <Suspense fallback={null}>
-        <TokenHandler />
-      </Suspense>
-
       {/* DESKTOP SIDEBAR */}
       <motion.aside 
         initial={false}

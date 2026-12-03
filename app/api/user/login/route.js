@@ -5,6 +5,11 @@ import jwt from 'jsonwebtoken';
 
 export async function POST(request) {
   try {
+    if (!process.env.JWT_SECRET) {
+      console.error('Login failed: JWT_SECRET is not configured');
+      return NextResponse.json({ error: 'Authentication is not configured' }, { status: 500 });
+    }
+
     const { email, password } = await request.json();
 
     if (!email || !password) {
@@ -37,7 +42,7 @@ export async function POST(request) {
 
     const token = jwt.sign(
       { userId: user.user_id, email: user.email, role: user.role },
-      process.env.JWT_SECRET || 'your-secret-key',
+      process.env.JWT_SECRET,
       { expiresIn: '7d' }
     );
 

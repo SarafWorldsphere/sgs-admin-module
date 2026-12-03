@@ -4,7 +4,7 @@ import { verifyAdminToken } from '../../../../lib/auth-verify';
 
 export async function GET(request) {
   const auth = verifyAdminToken(request);
-  if (!auth.valid) return NextResponse.json({ error: auth.error }, { status: 401 });
+  if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const { searchParams } = new URL(request.url);
   const teacherId = searchParams.get('teacher_id');
