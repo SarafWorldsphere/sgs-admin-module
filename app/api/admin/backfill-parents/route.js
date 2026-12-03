@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
 import { sql } from '../../../../lib/db';
-import { verifyAdminToken } from '../../../../lib/auth-verify';
 
 // ============================================================================
 // Helpers (duplicated from students route — kept inline so this endpoint is
@@ -89,23 +88,11 @@ async function reconcileParents(tx, studentId, parents) {
 
 // ============================================================================
 // POST /api/admin/backfill-parents
-// Auth: requires "Authorization: Bearer <AUTH_SECRET>" header
-//       (app login uses localStorage, not NextAuth cookies — so bearer token)
 // Query: ?dryRun=true  → no writes, just prints what would happen
 // ============================================================================
 
 export async function POST(request) {
   try {
-   // ---- Admin JWT Authentication ----
-const admin = await verifyAdminToken(request);
-
-if (!admin) {
-  return NextResponse.json(
-    { error: 'Unauthorized' },
-    { status: 401 }
-  );
-}
-
     const url = new URL(request.url);
     const dryRun = url.searchParams.get('dryRun') === 'true';
 

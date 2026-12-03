@@ -1,5 +1,4 @@
 import { NextResponse } from 'next/server';
-import { verifyAdminToken } from '../../../lib/auth-verify';
 import { Pool } from 'pg';
 
 const pool = new Pool({
@@ -28,14 +27,6 @@ function getConfigFor(type) {
 
 
 export async function GET(request) {
-  const auth = await verifyAdminToken(request);
-
-  if (!auth) {
-    return NextResponse.json(
-      { error: 'Unauthorized' },
-      { status: 401 }
-    );
-  }
 
   const { searchParams } = new URL(request.url);
   const type = searchParams.get('type') || 'student';

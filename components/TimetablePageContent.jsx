@@ -15,7 +15,7 @@ import {
 import TimetableGrid from './TimetableGrid';
 import AlertModal from './AlertModal';
 import { formatClassName } from '../lib/format-class-name';
-import { fetchWithAuth } from '../lib/fetchWithAuth';
+import { fetchApi } from '../lib/fetchApi';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || '/admin/api';
 const DEFAULT_YEAR = '2026-27';
@@ -83,8 +83,8 @@ export default function TimetablePageContent() {
     const loadInitialData = async () => {
       try {
         const [classResponse, teacherResponse] = await Promise.all([
-          fetchWithAuth(`${API_BASE_URL}/classes`),
-          fetchWithAuth(`${API_BASE_URL}/teachers`),
+          fetchApi(`${API_BASE_URL}/classes`),
+          fetchApi(`${API_BASE_URL}/teachers`),
         ]);
 
         const [classData, teacherData] = await Promise.all([
@@ -105,7 +105,7 @@ export default function TimetablePageContent() {
         setClasses(Array.isArray(classData) ? classData : []);
         setTeachers(Array.isArray(teacherData) ? teacherData : []);
       } catch (error) {
-        if (!cancelled && error.message !== 'Unauthorized') {
+        if (!cancelled) {
           showAlert(error.message || 'Unable to load initial data.');
         }
       }
@@ -131,7 +131,7 @@ export default function TimetablePageContent() {
       setHasUnsavedChanges(false);
 
       try {
-        const response = await fetchWithAuth(
+        const response = await fetchApi(
           `${API_BASE_URL}/sections?class_id=${encodeURIComponent(selectedClass)}`
         );
 
@@ -150,7 +150,7 @@ export default function TimetablePageContent() {
           }));
         }
       } catch (error) {
-        if (!cancelled && error.message !== 'Unauthorized') {
+        if (!cancelled) {
           showAlert(error.message || 'Unable to load sections.');
         }
       }
@@ -187,8 +187,8 @@ export default function TimetablePageContent() {
 
         const [timetableResponse, assignmentResponse] =
           await Promise.all([
-            fetchWithAuth(`${API_BASE_URL}/timetable?${query}`),
-            fetchWithAuth(
+            fetchApi(`${API_BASE_URL}/timetable?${query}`),
+            fetchApi(
               `${API_BASE_URL}/timetable/teacher-assignments?${query}`
             ),
           ]);
@@ -219,7 +219,7 @@ export default function TimetablePageContent() {
             : []
         );
       } catch (error) {
-        if (!cancelled && error.message !== 'Unauthorized') {
+        if (!cancelled) {
           showAlert(
             error.message || 'Unable to load timetable.',
             'error',
@@ -251,7 +251,7 @@ export default function TimetablePageContent() {
       setLoading(true);
 
       try {
-        const response = await fetchWithAuth(
+        const response = await fetchApi(
           `${API_BASE_URL}/timetable/teacher?teacher_id=${encodeURIComponent(selectedTeacher)}&academic_year=${encodeURIComponent(DEFAULT_YEAR)}`
         );
 
@@ -287,7 +287,7 @@ export default function TimetablePageContent() {
           });
         }
       } catch (error) {
-        if (!cancelled && error.message !== 'Unauthorized') {
+        if (!cancelled) {
           showAlert(
             error.message || 'Unable to load teacher timetable.',
             'error',
@@ -334,7 +334,7 @@ export default function TimetablePageContent() {
     setSaving(true);
 
     try {
-      const response = await fetchWithAuth(
+      const response = await fetchApi(
         `${API_BASE_URL}/timetable`,
         {
           method: 'PUT',
@@ -376,11 +376,9 @@ export default function TimetablePageContent() {
         );
       }
     } catch (error) {
-      if (error.message !== 'Unauthorized') {
-        showAlert(
-          error.message || 'Network error while saving timetable.'
-        );
-      }
+      showAlert(
+        error.message || 'Network error while saving timetable.'
+      );
     } finally {
       setSaving(false);
     }
@@ -712,7 +710,7 @@ row.push(slot.subject_name);
   const handlePeriodChange = async (action, data) => {
     try {
       if (action === 'add') {
-        const response = await fetchWithAuth(
+        const response = await fetchApi(
           `${API_BASE_URL}/timetable/periods`,
           {
             method: 'POST',
@@ -737,7 +735,7 @@ row.push(slot.subject_name);
           );
         }
       } else if (action === 'delete') {
-        const response = await fetchWithAuth(
+        const response = await fetchApi(
           `${API_BASE_URL}/timetable/periods?id=${encodeURIComponent(data.periodId)}`,
           {
             method: 'DELETE',
@@ -759,7 +757,7 @@ row.push(slot.subject_name);
           `&section=${encodeURIComponent(selectedSection)}` +
           `&academic_year=${encodeURIComponent(DEFAULT_YEAR)}`;
 
-        const refreshResponse = await fetchWithAuth(
+        const refreshResponse = await fetchApi(
           `${API_BASE_URL}/timetable?${query}`
         );
 
@@ -780,11 +778,9 @@ row.push(slot.subject_name);
         'Success'
       );
     } catch (error) {
-      if (error.message !== 'Unauthorized') {
-        showAlert(
-          error.message || 'Unable to update period.'
-        );
-      }
+      showAlert(
+        error.message || 'Unable to update period.'
+      );
     }
   };
 

@@ -1,21 +1,11 @@
 
 import { NextResponse } from 'next/server';
 import { sql } from '../../../lib/db';
-import { verifyAdminToken } from '../../../lib/auth-verify';
 
 // GET /api/sections?class_id=18
 // Fetch sections from sgs_class_master for the selected class.
 export async function GET(request) {
   try {
-    const admin = await verifyAdminToken(request);
-
-    if (!admin) {
-      return NextResponse.json(
-        { error: 'Unauthorized: Invalid or missing token' },
-        { status: 401 }
-      );
-    }
-
     const { searchParams } = new URL(request.url);
     const classIdParam = searchParams.get('class_id');
 

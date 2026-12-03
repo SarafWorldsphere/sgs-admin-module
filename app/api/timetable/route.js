@@ -1,7 +1,6 @@
 
 import { NextResponse } from 'next/server';
 import { sql, withTransaction } from '../../../lib/db';
-import { verifyAdminToken } from '../../../lib/auth-verify';
 
 // Resolve Academic Year from the selected Class and Section.
 async function getAcademicYear(classId, section, db = sql) {
@@ -28,12 +27,6 @@ async function getAcademicYear(classId, section, db = sql) {
 
 // GET: Load timetable for selected Class and Section.
 export async function GET(request) {
-  const auth = await verifyAdminToken(request);
-
-  if (!auth) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
   try {
     const { searchParams } = new URL(request.url);
 
@@ -157,12 +150,6 @@ export async function GET(request) {
 
 // PUT: Validate and save the complete timetable for a Class and Section.
 export async function PUT(request) {
-  const auth = await verifyAdminToken(request);
-
-  if (!auth) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
   try {
     const body = await request.json();
 

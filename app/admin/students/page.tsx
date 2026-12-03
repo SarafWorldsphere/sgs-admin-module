@@ -12,7 +12,7 @@ import ModifyLookupModal from '../../../components/ModifyLookupModal';
 import AlertModal from '../../../components/AlertModal';
 import ViewModal from '../../../components/ViewModal';
 import { formatClassName } from '../../../lib/format-class-name';
-import { fetchWithAuth } from '../../../lib/fetchWithAuth';
+import { fetchApi } from '../../../lib/fetchApi';
 
 // ✅ FIXED: Removed the hardcoded '/admin' prefix. Next.js handles the routing.
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || '/api';
@@ -46,8 +46,7 @@ export default function StudentsPage() {
   const fetchStudents = async () => {
     try {
       setLoading(true);
-      // ✅ Uses fetchWithAuth (Header is attached automatically)
-      const response = await fetchWithAuth(`${API_BASE_URL}/students`);
+      const response = await fetchApi(`${API_BASE_URL}/students`);
       
       // Safety check for empty or bad responses
       if (!response.ok) {
@@ -109,8 +108,7 @@ export default function StudentsPage() {
     );
 
     try {
-      // ✅ Uses fetchWithAuth
-      const response = await fetchWithAuth(`${API_BASE_URL}/students`, {
+      const response = await fetchApi(`${API_BASE_URL}/students`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ admission_no: student.admission_no, status: newStatus }),
@@ -176,8 +174,7 @@ export default function StudentsPage() {
   const confirmDelete = async () => {
     if (!deleteTarget) return;
     try {
-      // ✅ Uses fetchWithAuth
-      const response = await fetchWithAuth(`${API_BASE_URL}/students?id=${deleteTarget}`, { method: 'DELETE' });
+      const response = await fetchApi(`${API_BASE_URL}/students?id=${deleteTarget}`, { method: 'DELETE' });
       if (response.ok) {
         fetchStudents();
       } else {

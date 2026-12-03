@@ -1,7 +1,6 @@
 
 import { NextResponse } from 'next/server';
 import { sql, withTransaction } from '../../../../lib/db';
-import { verifyAdminToken } from '../../../../lib/auth-verify';
 
 const DEFAULT_SCHEDULE_TYPE = 'full';
 
@@ -12,15 +11,6 @@ function isValidTime(value) {
 
 // CREATE PERIOD
 export async function POST(request) {
-  const auth = await verifyAdminToken(request);
-
-  if (!auth) {
-    return NextResponse.json(
-      { error: 'Unauthorized' },
-      { status: 401 }
-    );
-  }
-
   try {
     const body = await request.json();
 
@@ -157,15 +147,6 @@ export async function POST(request) {
 
 // DELETE PERIOD
 export async function DELETE(request) {
-  const auth = await verifyAdminToken(request);
-
-  if (!auth) {
-    return NextResponse.json(
-      { error: 'Unauthorized' },
-      { status: 401 }
-    );
-  }
-
   try {
     const { searchParams } = new URL(request.url);
     const periodId = Number(searchParams.get('period_id'));

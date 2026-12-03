@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
 import { sql, withTransaction } from '../../../lib/db';
-import { verifyAdminToken } from '../../../lib/auth-verify';
 
 // ---- Helpers -----------------------------------------------------------
 
@@ -162,12 +161,6 @@ async function replaceTeacherClassMap(tx, teacherId, rows) {
 
 export async function GET(request) {
   try {
-    // 🛑 AUTH CHECK
-    const admin = await verifyAdminToken(request);
-    if (!admin) {
-      return NextResponse.json({ error: 'Unauthorized: Invalid or missing token' }, { status: 401 });
-    }
-
     const teachers = await sql`
       SELECT 
         teacher_id as id,
@@ -265,12 +258,6 @@ export async function GET(request) {
 
 export async function POST(request) {
   try {
-    // 🛑 AUTH CHECK
-    const admin = await verifyAdminToken(request);
-    if (!admin) {
-      return NextResponse.json({ error: 'Unauthorized: Invalid or missing token' }, { status: 401 });
-    }
-
     const body = await request.json();
     const {
       teacher_id, name, subject, qualification, class_id,
@@ -411,12 +398,6 @@ export async function POST(request) {
 
 export async function PUT(request) {
   try {
-    // 🛑 AUTH CHECK
-    const admin = await verifyAdminToken(request);
-    if (!admin) {
-      return NextResponse.json({ error: 'Unauthorized: Invalid or missing token' }, { status: 401 });
-    }
-
     const body = await request.json();
     const { teacher_id, status } = body;
 
@@ -572,12 +553,6 @@ if (mapRows !== null) {
 
 export async function DELETE(request) {
   try {
-    // 🛑 AUTH CHECK
-    const admin = await verifyAdminToken(request);
-    if (!admin) {
-      return NextResponse.json({ error: 'Unauthorized: Invalid or missing token' }, { status: 401 });
-    }
-
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
 

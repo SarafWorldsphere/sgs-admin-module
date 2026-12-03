@@ -1,17 +1,7 @@
 import { NextResponse } from 'next/server';
 import { sql } from '../../../../lib/db';
-import { verifyAdminToken } from '../../../../lib/auth-verify';
 
 export async function GET(request) {
-const auth = await verifyAdminToken(request);
-
-if (!auth) {
-  return NextResponse.json(
-    { error: 'Unauthorized' },
-    { status: 401 }
-  );
-}
-
   const { searchParams } = new URL(request.url);
   const teacherId = searchParams.get('teacher_id');
   const academicYear = searchParams.get('academic_year') || '2026-27';
