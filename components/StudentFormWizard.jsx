@@ -6,7 +6,7 @@ import { X, ChevronRight, ChevronLeft } from 'lucide-react';
 import { isValidName, isValidPhone, normalizePhone, isValidEmail, isGmailEmail } from '../lib/validators';
 import { formatClassName } from '../lib/format-class-name';
 import AlertModal from './AlertModal';
-import { fetchWithAuth } from '../lib/fetchWithAuth'; // Ensure this path is correct
+import { fetchApi } from '../lib/fetchApi';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || '/admin/api';
 
@@ -40,8 +40,7 @@ const StudentFormWizard = ({ isOpen, onClose, onSuccess, editData, theme = 'dark
 
   const fetchAvailableClasses = async () => {
     try {
-      // ✅ CHANGED TO fetchWithAuth
-      const response = await fetchWithAuth(`${API_BASE_URL}/classes`);
+      const response = await fetchApi(`${API_BASE_URL}/classes`);
       if (response.ok) {
         const data = await response.json();
         setAvailableClasses(Array.isArray(data) ? data : []);
@@ -58,8 +57,7 @@ const StudentFormWizard = ({ isOpen, onClose, onSuccess, editData, theme = 'dark
     const fetchSections = async () => {
       setLoadingSections(true);
       try {
-        // ✅ CHANGED TO fetchWithAuth
-        const res = await fetchWithAuth(`${API_BASE_URL}/sections?class_id=${formData.class_id}`);
+        const res = await fetchApi(`${API_BASE_URL}/sections?class_id=${formData.class_id}`);
         const data = await res.json();
         setAvailableSections(data.sections || []);
       } catch (err) { console.error('Error fetching sections:', err); } 
@@ -210,8 +208,7 @@ if (formData.parent2_email) {
         guardian_phone: formData.guardian_phone ? normalizePhone(formData.guardian_phone) : null,
         guardian_email: formData.guardian_email || null,
       };
-      // ✅ CHANGED TO fetchWithAuth
-      const response = await fetchWithAuth(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      const response = await fetchApi(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       const data = await response.json();
       if (response.ok) { onSuccess(); handleCancel(); } 
       else { showAlert(data.error || 'Failed to save student', 'error', 'Could Not Save'); }

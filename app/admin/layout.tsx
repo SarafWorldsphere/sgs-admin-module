@@ -4,14 +4,12 @@
 import { useState, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
-import ConfirmModal from '../../components/ConfirmModal';
 import {
   Users,
   BookOpen,
   Settings,
   Menu,
   X,
-  LogOut,
   Calendar
 } from 'lucide-react';
 import Image from 'next/image';
@@ -24,103 +22,14 @@ export default function AdminLayout({
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
   const pathname = usePathname();
-
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [isCheckingAuth, setIsCheckingAuth] = useState(true);
-  const [userName, setUserName] = useState('Admin');
+  const userName = 'Admin';
 
   // Close mobile sidebar on route change
   useEffect(() => {
     setMobileSidebarOpen(false);
   }, [pathname]);
-
-  // Verify HttpOnly cookie session
-  useEffect(() => {
-    let active = true;
-
-    const checkAuth = async () => {
-      try {
-        const response = await fetch('/api/auth/session', {
-          method: 'GET',
-          credentials: 'same-origin',
-          cache: 'no-store',
-        });
-
-        if (!response.ok) {
-          window.location.replace(
-            process.env.NEXT_PUBLIC_LOGIN_PORTAL_URL ||
-            'https://staging.sgs.swais.in'
-          );
-          return;
-        }
-
-        const data = await response.json();
-
-      if (active && data.authenticated === true) {
-  setIsAuthenticated(true);
-
-  setUserName(
-    data.user?.full_name ||
-    data.user?.login_id ||
-    'Admin'
-  );
-} else if (active) {
-          window.location.replace(
-            process.env.NEXT_PUBLIC_LOGIN_PORTAL_URL ||
-            'https://staging.sgs.swais.in'
-          );
-        }
-      } catch (error) {
-        console.error('Authentication check failed:', error);
-
-        window.location.replace(
-          process.env.NEXT_PUBLIC_LOGIN_PORTAL_URL ||
-          'https://staging.sgs.swais.in'
-        );
-      } finally {
-        if (active) {
-          setIsCheckingAuth(false);
-        }
-      }
-    };
-
-    checkAuth();
-
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const handleLogout = () => {
-    setShowLogoutConfirm(true);
-  };
-
-  // Clear HttpOnly cookie through session API
-  const confirmLogout = async () => {
-    try {
-      const response = await fetch('/api/auth/session', {
-        method: 'DELETE',
-        credentials: 'same-origin',
-      });
-
-      if (!response.ok) {
-        console.error('Logout API failed:', response.status);
-      }
-    } catch (error) {
-      console.error('Logout failed:', error);
-    } finally {
-      localStorage.clear();
-      sessionStorage.clear();
-
-      window.location.replace(
-        process.env.NEXT_PUBLIC_LOGIN_PORTAL_URL ||
-        'https://staging.sgs.swais.in'
-      );
-    }
-  };
 
   const menuItems = [
     {
@@ -223,38 +132,9 @@ export default function AdminLayout({
           </nav>
         </div>
 
-        <div className="absolute bottom-12 left-0 right-0 px-6">
-          <button
-            onClick={handleLogout}
-            className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-white/60 hover:text-white hover:bg-white/10 transition-all"
-          >
-            <LogOut size={20} />
-            {isExpanded && (
-              <span className="font-medium">Logout</span>
-            )}
-          </button>
-        </div>
       </>
     );
   };
-
-  // Loading screen
-  if (isCheckingAuth) {
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 flex items-center justify-center">
-        <div className="flex flex-col items-center gap-4">
-          <div className="w-12 h-12 border-4 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
-          <p className="text-white font-medium animate-pulse">
-            Verifying Secure Session...
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  if (!isAuthenticated) {
-    return null;
-  }
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900">
@@ -354,18 +234,6 @@ export default function AdminLayout({
           {children}
         </div>
       </main>
-
-      {/* Logout Confirmation */}
-      <ConfirmModal
-        isOpen={showLogoutConfirm}
-        title="Logout?"
-        message="Are you sure you want to logout from this page?"
-        confirmText="Yes, Logout"
-        cancelText="Cancel"
-        variant="warning"
-        onConfirm={confirmLogout}
-        onCancel={() => setShowLogoutConfirm(false)}
-      />
     </div>
   );
 }

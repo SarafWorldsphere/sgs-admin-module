@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
 import { sql, withTransaction } from '../../../lib/db';
-import { verifyAdminToken } from '../../../lib/auth-verify';
 
 // ============================================================================
 // HELPERS
@@ -122,13 +121,6 @@ async function reconcileParents(tx, studentId, parents) {
 
 export async function GET(request) {
   try {
-    // 🛑 1. PROTECT THE ROUTE
-    const admin = await verifyAdminToken(request);
-    if (!admin) {
-      return NextResponse.json({ error: 'Unauthorized: Invalid or missing token' }, { status: 401 });
-    }
-
-    // 🟢 2. RUN DATABASE QUERY (Only if auth passes)
     // I restored your original query which joins class master and filters correctly
     const students = await sql`
       SELECT 
@@ -160,12 +152,6 @@ export async function GET(request) {
 
 export async function POST(request) {
   try {
-    // 🛑 1. PROTECT THE ROUTE
-    const admin = await verifyAdminToken(request);
-    if (!admin) {
-      return NextResponse.json({ error: 'Unauthorized: Invalid or missing token' }, { status: 401 });
-    }
-
     const body = await request.json();
     const {
       admission_no, full_name, class_id, section, roll_no,
@@ -294,12 +280,6 @@ if (parent2_email && !isGmailEmail(parent2_email)) {
 
 export async function PUT(request) {
   try {
-    // 🛑 1. PROTECT THE ROUTE
-    const admin = await verifyAdminToken(request);
-    if (!admin) {
-      return NextResponse.json({ error: 'Unauthorized: Invalid or missing token' }, { status: 401 });
-    }
-
     const body = await request.json();
     const { admission_no, status } = body;
 
@@ -429,12 +409,6 @@ const result = await withTransaction(async (tx) => {
 
 export async function DELETE(request) {
   try {
-    // 🛑 1. PROTECT THE ROUTE
-    const admin = await verifyAdminToken(request);
-    if (!admin) {
-      return NextResponse.json({ error: 'Unauthorized: Invalid or missing token' }, { status: 401 });
-    }
-
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
 

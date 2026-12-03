@@ -21,7 +21,7 @@ import {
   normalizePhone,
 } from '../lib/validators';
 import { formatClassName } from '../lib/format-class-name';
-import { fetchWithAuth } from '../lib/fetchWithAuth';
+import { fetchApi } from '../lib/fetchApi';
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL || '/admin/api';
@@ -101,7 +101,7 @@ const TeacherFormPage = ({
   useEffect(() => {
     const loadClasses = async () => {
       try {
-        const res = await fetchWithAuth(
+        const res = await fetchApi(
           `${API_BASE_URL}/classes`
         );
 
@@ -136,7 +136,7 @@ const TeacherFormPage = ({
 
     const generateTeacherId = async () => {
       try {
-        const res = await fetchWithAuth(
+        const res = await fetchApi(
           `${API_BASE_URL}/generate-id?type=teacher`
         );
 
@@ -170,7 +170,7 @@ const TeacherFormPage = ({
     }
 
     try {
-      const res = await fetchWithAuth(
+      const res = await fetchApi(
         `${API_BASE_URL}/sections?class_id=${encodeURIComponent(key)}`
       );
 
@@ -218,7 +218,7 @@ const TeacherFormPage = ({
     }
 
     try {
-      const res = await fetchWithAuth(
+      const res = await fetchApi(
         `${API_BASE_URL}/subjects?class_id=${encodeURIComponent(key)}`
       );
 
@@ -265,8 +265,8 @@ const TeacherFormPage = ({
 
         const [teacherResponse, mapResponse] =
           await Promise.all([
-            fetchWithAuth(`${API_BASE_URL}/teachers`),
-            fetchWithAuth(
+            fetchApi(`${API_BASE_URL}/teachers`),
+            fetchApi(
               `${API_BASE_URL}/teacher-class-map?teacher_id=${encodeURIComponent(teacherId)}`
             ),
           ]);
@@ -750,7 +750,7 @@ const TeacherFormPage = ({
       const url = `${API_BASE_URL}/teachers`;
       const method = mode === 'edit' ? 'PUT' : 'POST';
 
-      const response = await fetchWithAuth(url, {
+      const response = await fetchApi(url, {
         method,
         headers: {
           'Content-Type': 'application/json',

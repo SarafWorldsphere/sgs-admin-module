@@ -8,7 +8,7 @@ import ConfirmModal from '../../../components/ConfirmModal';
 import AlertModal from '../../../components/AlertModal';
 import ViewModal from '../../../components/ViewModal';
 import { formatClassName } from '../../../lib/format-class-name';
-import { fetchWithAuth } from '../../../lib/fetchWithAuth';
+import { fetchApi } from '../../../lib/fetchApi';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || '/admin/api';
 
@@ -66,7 +66,7 @@ export default function TeachersPage() {
     try {
       setLoading(true);
 
-      const response = await fetchWithAuth(`${API_BASE_URL}/teachers`);
+      const response = await fetchApi(`${API_BASE_URL}/teachers`);
       const data = await response.json();
 
       setTeachers(Array.isArray(data) ? data : []);
@@ -80,7 +80,7 @@ export default function TeachersPage() {
 
   const fetchClasses = async () => {
     try {
-      const response = await fetchWithAuth(`${API_BASE_URL}/classes`);
+      const response = await fetchApi(`${API_BASE_URL}/classes`);
       const data = await response.json();
 
       setAvailableClasses(Array.isArray(data) ? data : []);
@@ -91,7 +91,7 @@ export default function TeachersPage() {
 
   const fetchStats = async () => {
     try {
-      const response = await fetchWithAuth(`${API_BASE_URL}/teachers/stats`);
+      const response = await fetchApi(`${API_BASE_URL}/teachers/stats`);
       const data = await response.json();
 
       setStatsData({
@@ -124,7 +124,7 @@ export default function TeachersPage() {
     );
 
     try {
-      const response = await fetchWithAuth(`${API_BASE_URL}/teachers`, {
+      const response = await fetchApi(`${API_BASE_URL}/teachers`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -191,7 +191,7 @@ export default function TeachersPage() {
     if (!deleteTarget) return;
 
     try {
-      await fetchWithAuth(
+      await fetchApi(
         `${API_BASE_URL}/teachers?id=${deleteTarget}`,
         { method: 'DELETE' }
       );
