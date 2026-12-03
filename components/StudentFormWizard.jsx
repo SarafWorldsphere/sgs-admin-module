@@ -6,7 +6,7 @@ import { X, ChevronRight, ChevronLeft } from 'lucide-react';
 import { isValidName, isValidPhone, normalizePhone, isValidEmail, isGmailEmail } from '../lib/validators';
 import { formatClassName } from '../lib/format-class-name';
 import AlertModal from './AlertModal';
-import { fetchWithAuth } from '../lib/fetchWithAuth'; // Ensure this path is correct
+import { fetchApi } from '../lib/fetchApi';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || '/admin/api';
 
@@ -40,8 +40,7 @@ const StudentFormWizard = ({ isOpen, onClose, onSuccess, editData, theme = 'dark
 
   const fetchAvailableClasses = async () => {
     try {
-      // ✅ CHANGED TO fetchWithAuth
-      const response = await fetchWithAuth(`${API_BASE_URL}/classes`);
+      const response = await fetchApi(`${API_BASE_URL}/classes`);
       if (response.ok) {
         const data = await response.json();
         setAvailableClasses(Array.isArray(data) ? data : []);
@@ -58,8 +57,7 @@ const StudentFormWizard = ({ isOpen, onClose, onSuccess, editData, theme = 'dark
     const fetchSections = async () => {
       setLoadingSections(true);
       try {
-        // ✅ CHANGED TO fetchWithAuth
-        const res = await fetchWithAuth(`${API_BASE_URL}/sections?class_id=${formData.class_id}`);
+        const res = await fetchApi(`${API_BASE_URL}/sections?class_id=${formData.class_id}`);
         const data = await res.json();
         setAvailableSections(data.sections || []);
       } catch (err) { console.error('Error fetching sections:', err); } 
@@ -142,8 +140,21 @@ const StudentFormWizard = ({ isOpen, onClose, onSuccess, editData, theme = 'dark
       else if (!isValidName(formData.parent1_name)) e.parent1_name = 'Name can only contain letters, spaces, dots, hyphens and apostrophes';
       if (!formData.parent1_phone) e.parent1_phone = 'Parent 1 Phone is required';
       else if (!isValidPhone(formData.parent1_phone)) e.parent1_phone = 'Enter a valid 10-digit mobile number';
-      if (formData.parent1_email && !isValidEmail(formData.parent1_email)) e.parent1_email = 'Please enter a valid email address';
-      if (formData.parent2_name && !isValidName(formData.parent2_name)) e.parent2_name = 'Name can only contain letters, spaces, dots, hyphens and apostrophes';
+    if (formData.parent1_email) {
+  if (!isValidEmail(formData.parent1_email)) {
+    e.parent1_email = 'Please enter a valid email address';
+  } else if (!isGmailEmail(formData.parent1_email)) {
+    e.parent1_email = 'Please enter a valid Gmail address';
+  }
+}
+
+if (formData.parent2_email) {
+  if (!isValidEmail(formData.parent2_email)) {
+    e.parent2_email = 'Please enter a valid email address';
+  } else if (!isGmailEmail(formData.parent2_email)) {
+    e.parent2_email = 'Please enter a valid Gmail address';
+  }
+}
       if (formData.parent2_phone && !isValidPhone(formData.parent2_phone)) e.parent2_phone = 'Enter a valid 10-digit mobile number';
       if (formData.parent2_email && !isValidEmail(formData.parent2_email)) e.parent2_email = 'Please enter a valid email address';
     }
@@ -197,8 +208,7 @@ const StudentFormWizard = ({ isOpen, onClose, onSuccess, editData, theme = 'dark
         guardian_phone: formData.guardian_phone ? normalizePhone(formData.guardian_phone) : null,
         guardian_email: formData.guardian_email || null,
       };
-      // ✅ CHANGED TO fetchWithAuth
-      const response = await fetchWithAuth(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      const response = await fetchApi(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       const data = await response.json();
       if (response.ok) { onSuccess(); handleCancel(); } 
       else { showAlert(data.error || 'Failed to save student', 'error', 'Could Not Save'); }

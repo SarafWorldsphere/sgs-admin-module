@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { sql } from '../../../lib/db';
-import { verifyAdminToken } from '../../../lib/auth-verify';
+import { sql, withTransaction } from '../../../lib/db';
 
 // ============================================================================
 // HELPERS
@@ -122,13 +121,6 @@ async function reconcileParents(tx, studentId, parents) {
 
 export async function GET(request) {
   try {
-    // 🛑 1. PROTECT THE ROUTE
-    const admin = await verifyAdminToken(request);
-    if (!admin) {
-      return NextResponse.json({ error: 'Unauthorized: Invalid or missing token' }, { status: 401 });
-    }
-
-    // 🟢 2. RUN DATABASE QUERY (Only if auth passes)
     // I restored your original query which joins class master and filters correctly
     const students = await sql`
       SELECT 
@@ -160,12 +152,6 @@ export async function GET(request) {
 
 export async function POST(request) {
   try {
-    // 🛑 1. PROTECT THE ROUTE
-    const admin = await verifyAdminToken(request);
-    if (!admin) {
-      return NextResponse.json({ error: 'Unauthorized: Invalid or missing token' }, { status: 401 });
-    }
-
     const body = await request.json();
     const {
       admission_no, full_name, class_id, section, roll_no,
@@ -203,6 +189,19 @@ export async function POST(request) {
     if (guardian_email && !isGmailEmail(guardian_email)) {
       return NextResponse.json({ error: 'Guardian email must be a @gmail.com address.' }, { status: 400 });
     }
+    if (parent1_email && !isGmailEmail(parent1_email)) {
+  return NextResponse.json(
+    { error: 'Parent 1 email must be a valid @gmail.com address.' },
+    { status: 400 }
+  );
+}
+
+if (parent2_email && !isGmailEmail(parent2_email)) {
+  return NextResponse.json(
+    { error: 'Parent 2 email must be a valid @gmail.com address.' },
+    { status: 400 }
+  );
+}
 
     if (student_email && String(student_email).trim()) {
       const dupe = await sql`
@@ -239,7 +238,7 @@ export async function POST(request) {
 
     const parents = buildParentsFromPayload(body);
 
-    const result = await sql.begin(async (tx) => {
+    const result = await withTransaction(async (tx) => {
       // ✅ FIX: is_active = true on insert so Faculty + Parent can see the student
       const studentRows = await tx`
         INSERT INTO sgs_student_master (
@@ -281,12 +280,6 @@ export async function POST(request) {
 
 export async function PUT(request) {
   try {
-    // 🛑 1. PROTECT THE ROUTE
-    const admin = await verifyAdminToken(request);
-    if (!admin) {
-      return NextResponse.json({ error: 'Unauthorized: Invalid or missing token' }, { status: 401 });
-    }
-
     const body = await request.json();
     const { admission_no, status } = body;
 
@@ -336,6 +329,19 @@ export async function PUT(request) {
     if (guardian_email && !isGmailEmail(guardian_email)) {
       return NextResponse.json({ error: 'Guardian email must be a @gmail.com address.' }, { status: 400 });
     }
+    if (parent1_email && !isGmailEmail(parent1_email)) {
+  return NextResponse.json(
+    { error: 'Parent 1 email must be a valid @gmail.com address.' },
+    { status: 400 }
+  );
+}
+
+if (parent2_email && !isGmailEmail(parent2_email)) {
+  return NextResponse.json(
+    { error: 'Parent 2 email must be a valid @gmail.com address.' },
+    { status: 400 }
+  );
+}
 
     if (student_email && String(student_email).trim()) {
       const dupe = await sql`
@@ -355,8 +361,7 @@ export async function PUT(request) {
     }
 
     const parents = buildParentsFromPayload(body);
-
-    const result = await sql.begin(async (tx) => {
+const result = await withTransaction(async (tx) => {
       const updatedRows = await tx`
         UPDATE sgs_student_master SET
           full_name = ${full_name},
@@ -404,12 +409,6 @@ export async function PUT(request) {
 
 export async function DELETE(request) {
   try {
-    // 🛑 1. PROTECT THE ROUTE
-    const admin = await verifyAdminToken(request);
-    if (!admin) {
-      return NextResponse.json({ error: 'Unauthorized: Invalid or missing token' }, { status: 401 });
-    }
-
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
 

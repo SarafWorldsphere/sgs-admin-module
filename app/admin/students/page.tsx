@@ -12,7 +12,7 @@ import ModifyLookupModal from '../../../components/ModifyLookupModal';
 import AlertModal from '../../../components/AlertModal';
 import ViewModal from '../../../components/ViewModal';
 import { formatClassName } from '../../../lib/format-class-name';
-import { fetchWithAuth } from '../../../lib/fetchWithAuth';
+import { fetchApi } from '../../../lib/fetchApi';
 
 // ✅ FIXED: Removed the hardcoded '/admin' prefix. Next.js handles the routing.
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || '/api';
@@ -46,8 +46,7 @@ export default function StudentsPage() {
   const fetchStudents = async () => {
     try {
       setLoading(true);
-      // ✅ Uses fetchWithAuth (Header is attached automatically)
-      const response = await fetchWithAuth(`${API_BASE_URL}/students`);
+      const response = await fetchApi(`${API_BASE_URL}/students`);
       
       // Safety check for empty or bad responses
       if (!response.ok) {
@@ -109,8 +108,7 @@ export default function StudentsPage() {
     );
 
     try {
-      // ✅ Uses fetchWithAuth
-      const response = await fetchWithAuth(`${API_BASE_URL}/students`, {
+      const response = await fetchApi(`${API_BASE_URL}/students`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ admission_no: student.admission_no, status: newStatus }),
@@ -176,8 +174,7 @@ export default function StudentsPage() {
   const confirmDelete = async () => {
     if (!deleteTarget) return;
     try {
-      // ✅ Uses fetchWithAuth
-      const response = await fetchWithAuth(`${API_BASE_URL}/students?id=${deleteTarget}`, { method: 'DELETE' });
+      const response = await fetchApi(`${API_BASE_URL}/students?id=${deleteTarget}`, { method: 'DELETE' });
       if (response.ok) {
         fetchStudents();
       } else {
@@ -413,99 +410,127 @@ export default function StudentsPage() {
 
         <div className="bg-white/5 rounded-2xl overflow-hidden border border-white/10">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px]">
-              <thead className="bg-white/10">
-                <tr>
-                  <th className="px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">ID</th>
-                  <th className="px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Name</th>
-                  <th className="px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Class</th>
-                  <th className="px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Section</th>
-                  <th className="hidden md:table-cell px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Roll No</th>
-                  <th className="hidden lg:table-cell px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Parent 1 Name</th>
-                  <th className="hidden lg:table-cell px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Parent 1 Phone</th>
-                  <th className="hidden xl:table-cell px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Parent 1 Email</th>
-                  <th className="hidden xl:table-cell px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Parent 2 Name</th>
-                  <th className="hidden xl:table-cell px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Parent 2 Phone</th>
-                  <th className="hidden 2xl:table-cell px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Parent 2 Email</th>
-                  <th className="hidden 2xl:table-cell px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Guardian Name</th>
-                  <th className="hidden 2xl:table-cell px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Guardian Phone</th>
-                  <th className="hidden 2xl:table-cell px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Guardian Email</th>
-                  <th className="px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Status</th>
-                  <th className="px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/5">
-                {loading ? (
-                  <tr><td colSpan={16} className="text-center py-8 text-white/60">Loading...</td></tr>
-                ) : filteredStudents.length === 0 ? (
-                  <tr>
-                    <td colSpan={16} className="text-center py-8 text-white/60">
-                      {searchTerm ? 'No students match your search' : 'No students found'}
-                    </td>
-                  </tr>
-                ) : (
-                  filteredStudents.map((student, idx) => (
-                    <tr key={student.id || idx} className="border-t border-white/10 hover:bg-white/5">
-                      <td className="px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm whitespace-nowrap">{student.admission_no || student.student_id || student.id}</td>
-                      <td className="px-3 sm:px-4 py-3 text-white text-xs sm:text-sm font-medium">{student.name || student.full_name}</td>
-                      <td className="px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm">
-                        {student.class_name
-                          ? formatClassName(student.class_name)
-                          : (student.class ? formatClassName(student.class) : '-')}
-                      </td>
-                      <td className="px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm">{student.section || '-'}</td>
-                      <td className="hidden md:table-cell px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm">{student.roll_no || '-'}</td>
-                      <td className="hidden lg:table-cell px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm">{student.parent1_name || '-'}</td>
-                      <td className="hidden lg:table-cell px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm whitespace-nowrap">{student.parent1_phone || '-'}</td>
-                      <td className="hidden xl:table-cell px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm">{student.parent1_email || '-'}</td>
-                      <td className="hidden xl:table-cell px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm">{student.parent2_name || '-'}</td>
-                      <td className="hidden xl:table-cell px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm whitespace-nowrap">{student.parent2_phone || '-'}</td>
-                      <td className="hidden 2xl:table-cell px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm">{student.parent2_email || '-'}</td>
-                      <td className="hidden 2xl:table-cell px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm">{student.guardian_name || '-'}</td>
-                      <td className="hidden 2xl:table-cell px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm whitespace-nowrap">{student.guardian_phone || '-'}</td>
-                      <td className="hidden 2xl:table-cell px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm">{student.guardian_email || '-'}</td>
-                      <td className="px-3 sm:px-4 py-3">
-                        <button
-                          onClick={() => handleToggleStatus(student)}
-                          className={`px-2 sm:px-3 py-1 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap ${
-                            student.status === 'Active' 
-                              ? 'bg-green-500/20 text-green-400 hover:bg-green-500/30' 
-                              : 'bg-red-500/20 text-red-400 hover:bg-red-500/30'
-                          } transition cursor-pointer`}
-                        >
-                          {student.status === 'Active' ? '● Active' : '○ Inactive'}
-                        </button>
-                      </td>
-                      <td className="px-3 sm:px-4 py-3">
-                        <div className="flex gap-1.5 sm:gap-2">
-                          <button
-                            onClick={() => setViewStudent(student)}
-                            className="p-1.5 rounded-lg bg-gray-500/20 text-gray-300 hover:bg-gray-500/30 transition"
-                            title="View details"
-                          >
-                            <Eye size={16} />
-                          </button>
-                          <button
-                            onClick={() => openModal('modify', student)}
-                            className="p-1.5 rounded-lg bg-blue-500/20 text-blue-400 hover:bg-blue-500/30 transition"
-                            title="Modify"
-                          >
-                            <Pencil size={16} />
-                          </button>
-                          <button
-                            onClick={() => handleDelete(student.admission_no || student.id)}
-                            className="p-1.5 rounded-lg bg-red-500/20 text-red-400 hover:bg-red-500/30 transition"
-                            title="Delete"
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+            
+<table className="w-full min-w-[760px]">
+  <thead className="bg-white/10">
+    <tr>
+      <th className="px-4 py-3 text-left text-white text-sm font-medium">
+        Admission No
+      </th>
+      <th className="px-4 py-3 text-left text-white text-sm font-medium">
+        Student Name
+      </th>
+      <th className="px-4 py-3 text-left text-white text-sm font-medium">
+        Class
+      </th>
+      <th className="px-4 py-3 text-left text-white text-sm font-medium">
+        Section
+      </th>
+      <th className="px-4 py-3 text-left text-white text-sm font-medium">
+        Roll No
+      </th>
+      <th className="px-4 py-3 text-left text-white text-sm font-medium">
+        Status
+      </th>
+      <th className="px-4 py-3 text-left text-white text-sm font-medium">
+        Actions
+      </th>
+    </tr>
+  </thead>
+
+  <tbody className="divide-y divide-white/5">
+    {loading ? (
+      <tr>
+        <td colSpan={7} className="text-center py-8 text-white/60">
+          Loading...
+        </td>
+      </tr>
+    ) : filteredStudents.length === 0 ? (
+      <tr>
+        <td colSpan={7} className="text-center py-8 text-white/60">
+          {searchTerm
+            ? 'No students match your search'
+            : 'No students found'}
+        </td>
+      </tr>
+    ) : (
+      filteredStudents.map((student, idx) => (
+        <tr
+          key={student.id || idx}
+          className="border-t border-white/10 hover:bg-white/5 transition"
+        >
+          <td className="px-4 py-3 text-white/80 text-sm whitespace-nowrap">
+            {student.admission_no || student.student_id || student.id}
+          </td>
+
+          <td className="px-4 py-3 text-white text-sm font-medium">
+            {student.name || student.full_name}
+          </td>
+
+          <td className="px-4 py-3 text-white/80 text-sm">
+            {student.class_name
+              ? formatClassName(student.class_name)
+              : student.class
+                ? formatClassName(student.class)
+                : '-'}
+          </td>
+
+          <td className="px-4 py-3 text-white/80 text-sm">
+            {student.section || '-'}
+          </td>
+
+          <td className="px-4 py-3 text-white/80 text-sm">
+            {student.roll_no || '-'}
+          </td>
+
+          <td className="px-4 py-3">
+            <button
+              onClick={() => handleToggleStatus(student)}
+              className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
+                student.status === 'Active'
+                  ? 'bg-green-500/20 text-green-400 hover:bg-green-500/30'
+                  : 'bg-red-500/20 text-red-400 hover:bg-red-500/30'
+              }`}
+            >
+              {student.status === 'Active' ? '● Active' : '○ Inactive'}
+            </button>
+          </td>
+
+          <td className="px-4 py-3">
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setViewStudent(student)}
+                className="p-2 rounded-lg bg-gray-500/20 text-gray-300 hover:bg-gray-500/30 transition"
+                title="View Details"
+              >
+                <Eye size={16} />
+              </button>
+
+              <button
+                onClick={() => openModal('modify', student)}
+                className="p-2 rounded-lg bg-blue-500/20 text-blue-400 hover:bg-blue-500/30 transition"
+                title="Modify"
+              >
+                <Pencil size={16} />
+              </button>
+
+              <button
+                onClick={() =>
+                  handleDelete(student.admission_no || student.id)
+                }
+                className="p-2 rounded-lg bg-red-500/20 text-red-400 hover:bg-red-500/30 transition"
+                title="Delete"
+              >
+                <Trash2 size={16} />
+              </button>
+            </div>
+          </td>
+        </tr>
+      ))
+    )}
+  </tbody>
+</table>
+
           </div>
         </div>
       </div>

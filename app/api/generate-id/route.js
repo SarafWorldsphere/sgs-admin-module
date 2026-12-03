@@ -25,7 +25,9 @@ function getConfigFor(type) {
   }
 }
 
+
 export async function GET(request) {
+
   const { searchParams } = new URL(request.url);
   const type = searchParams.get('type') || 'student';
   const { prefix, tableName, idColumn } = getConfigFor(type);

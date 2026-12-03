@@ -88,20 +88,11 @@ async function reconcileParents(tx, studentId, parents) {
 
 // ============================================================================
 // POST /api/admin/backfill-parents
-// Auth: requires "Authorization: Bearer <AUTH_SECRET>" header
-//       (app login uses localStorage, not NextAuth cookies — so bearer token)
 // Query: ?dryRun=true  → no writes, just prints what would happen
 // ============================================================================
 
 export async function POST(request) {
   try {
-    // ---- Auth check ----
-    const authHeader = request.headers.get('authorization') || '';
-    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
-    if (!token || token !== process.env.AUTH_SECRET) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
     const url = new URL(request.url);
     const dryRun = url.searchParams.get('dryRun') === 'true';
 
