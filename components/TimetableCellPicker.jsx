@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Trash2 } from 'lucide-react';
 
@@ -10,54 +10,32 @@ const ACTIVITIES = [
   { name: 'LIBRARY', type: 'library' },
   { name: 'LAB', type: 'lab' },
 ];
+const subjectKey = (value) => String(value || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
 
-export default function TimetableCellPicker({ isOpen, cell, assignments, onSave, onCancel }) {
-  const [selectionType, setSelectionType] = useState('subject'); // 'subject' or 'activity'
-  const [subject, setSubject] = useState('');
-  const [teacherId, setTeacherId] = useState('');
-  const [activity, setActivity] = useState('');
+export default function TimetableCellPicker({ isOpen, cell, assignments, subjects = [], onSave, onCancel }) {
+  const [selectionType, setSelectionType] = useState(() => cell?.current?.activity_type ? 'activity' : 'subject');
+  const [subject, setSubject] = useState(() => cell?.current?.activity_type ? '' : cell?.current?.subject_name || '');
+  const [teacherId, setTeacherId] = useState(() => cell?.current?.activity_type ? '' : String(cell?.current?.teacher_id || ''));
+  const [activity, setActivity] = useState(() => cell?.current?.activity_type ? cell.current.subject_name : '');
 
-  useEffect(() => {
-    if (cell?.current) {
-      if (cell.current.activity_type) {
-        setSelectionType('activity');
-        setActivity(cell.current.subject_name);
-        setSubject('');
-        setTeacherId('');
-      } else {
-        setSelectionType('subject');
-        setSubject(cell.current.subject_name || '');
-        setTeacherId(cell.current.teacher_id || '');
-        setActivity('');
-      }
-    } else {
-      setSelectionType('subject');
-      setSubject('');
-      setTeacherId('');
-      setActivity('');
-    }
-  }, [cell]);
-
-  const uniqueSubjects = Array.from(new Set(assignments.map((a) => a.subject_name).filter(Boolean))).sort();
-  const teacherOptions = subject ? assignments.filter((a) => a.subject_name === subject) : assignments;
-
-  useEffect(() => {
-    if (!subject || !teacherId) return;
-    if (!teacherOptions.some((t) => t.teacher_id === teacherId)) setTeacherId('');
-  }, [subject, teacherId, teacherOptions]);
+  const canonicalSubject = subjects.find((item) => subjectKey(item) === subjectKey(subject));
+  const teacherOptions = subject
+    ? assignments.filter((item) => subjectKey(item.subject_name) === subjectKey(subject))
+    : assignments;
+  const hasValidTeacher = teacherOptions.some((item) => String(item.teacher_id) === String(teacherId));
 
   if (!isOpen || !cell) return null;
 
   const handleSave = () => {
-    if (selectionType === 'subject' && subject && teacherId) {
-      onSave(subject, teacherId, null);
+    if (selectionType === 'subject' && canonicalSubject && hasValidTeacher) {
+      onSave(canonicalSubject, teacherId, null);
     } else if (selectionType === 'activity' && activity) {
       // Activities don't need a teacher ID in the DB usually, but if they do, we can pass 'ACTIVITY'
       onSave(activity, 'ACTIVITY', activity.toLowerCase());
     }
   };
 
-  const canSave = selectionType === 'subject' ? (subject && teacherId) : !!activity;
+  const canSave = selectionType === 'subject' ? Boolean(canonicalSubject && hasValidTeacher) : !!activity;
 
   return (
     <AnimatePresence>
@@ -102,9 +80,9 @@ export default function TimetableCellPicker({ isOpen, cell, assignments, onSave,
               <>
                 <div>
                   <label className="block text-sm font-medium text-white/80 mb-1">Subject</label>
-                  <select value={subject} onChange={(e) => setSubject(e.target.value)} className="w-full px-3 py-2 bg-white/10 border border-white/20 rounded-lg text-white">
+                  <select value={canonicalSubject || ''} onChange={(e) => { setSubject(e.target.value); setTeacherId(''); }} className="w-full px-3 py-2 bg-white/10 border border-white/20 rounded-lg text-white">
                     <option value="" style={{ color: '#111827' }}>Select a subject</option>
-                    {uniqueSubjects.map((s) => <option key={s} value={s} style={{ color: '#111827' }}>{s}</option>)}
+                    {subjects.map((s) => <option key={s} value={s} style={{ color: '#111827' }}>{s}</option>)}
                   </select>
                 </div>
                 <div>
@@ -113,6 +91,9 @@ export default function TimetableCellPicker({ isOpen, cell, assignments, onSave,
                     <option value="" style={{ color: '#111827' }}>Select a teacher</option>
                     {teacherOptions.map((t) => <option key={t.teacher_id} value={t.teacher_id} style={{ color: '#111827' }}>{t.teacher_name}</option>)}
                   </select>
+                  {subject && teacherOptions.length === 0 && (
+                    <p className="mt-1 text-xs text-amber-300">No active teacher is assigned to this subject for the selected class and section.</p>
+                  )}
                 </div>
               </>
             ) : (

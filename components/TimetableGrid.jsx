@@ -50,10 +50,26 @@ export default function TimetableGrid({ timetable, assignments, onGridChange, is
         newSlots = day.slots.filter((s) => s.period_no !== period_no);
       } else if (existing) {
         newSlots = day.slots.map((s) =>
-          s.period_no === period_no ? { ...s, subject_name: subjectName, teacher_id: teacherId, activity_type: activityType } : s
+          s.period_no === period_no
+            ? {
+              ...s,
+              subject_name: subjectName,
+              teacher_id: teacherId,
+              activity_type: activityType,
+              import_issue: null,
+              subject_warning: null,
+            }
+            : s
         );
       } else {
-        newSlots = [...day.slots, { period_no, subject_name: subjectName, teacher_id: teacherId, activity_type: activityType }];
+        newSlots = [...day.slots, {
+          period_no,
+          subject_name: subjectName,
+          teacher_id: teacherId,
+          activity_type: activityType,
+          import_issue: null,
+          subject_warning: null,
+        }];
       }
       return { ...day, slots: newSlots };
     });
@@ -123,10 +139,18 @@ export default function TimetableGrid({ timetable, assignments, onGridChange, is
                       [1, 2, 3, 4, 5, 6].map((dow) => {
                         const slot = slotLookup.get(`${dow}::${p.period_no}`);
                         const subtext = slot?.teacher_name ? `${slot.teacher_name}` : slot?.class_name ? `${slot.class_name} ${slot.section}` : slot?.teacher_id;
+                        const flagged = Boolean(slot?.import_issue || slot?.subject_warning);
                         return (
                           <td key={dow} className="px-2 py-2 align-top">
-                            <button onClick={() => openPicker(dow, p.period_no)} disabled={isReadOnly && !slot} className={`w-full text-left px-2 py-1.5 rounded text-xs transition min-h-[48px] ${slot ? slot.activity_type ? 'bg-purple-500/20 border border-purple-500/40 text-white' : 'bg-blue-500/20 border border-blue-500/40 text-white' : 'bg-white/5 border border-white/10 text-white/40 hover:bg-white/10'} ${isReadOnly ? 'cursor-default' : 'hover:opacity-80'}`}>
-                              {slot ? (<div><div className="font-medium truncate">{slot.subject_name}</div>{subtext && (<div className="text-[10px] text-white/60 truncate flex items-center gap-1"><Users size={9} /> {subtext}</div>)}</div>) : (!isReadOnly && '+ add')}
+                            <button onClick={() => openPicker(dow, p.period_no)} disabled={isReadOnly && !slot} className={`w-full text-left px-2 py-1.5 rounded text-xs transition min-h-[48px] ${flagged ? 'bg-amber-500/20 border border-amber-400 ring-1 ring-amber-400/50 text-white' : slot ? slot.activity_type ? 'bg-purple-500/20 border border-purple-500/40 text-white' : 'bg-blue-500/20 border border-blue-500/40 text-white' : 'bg-white/5 border border-white/10 text-white/40 hover:bg-white/10'} ${isReadOnly ? 'cursor-default' : 'hover:opacity-80'}`}>
+                              {slot ? (
+                                <div>
+                                  <div className="font-medium truncate">{slot.subject_name}</div>
+                                  {subtext && <div className="text-[10px] text-white/60 truncate flex items-center gap-1"><Users size={9} /> {subtext}</div>}
+                                  {slot.import_issue && <div className="mt-1 text-[10px] text-amber-200">{slot.import_issue}</div>}
+                                  {slot.subject_warning && <div className="mt-1 text-[10px] text-red-200">{slot.subject_warning}</div>}
+                                </div>
+                              ) : (!isReadOnly && '+ add')}
                             </button>
                           </td>
                         );
@@ -154,7 +178,7 @@ export default function TimetableGrid({ timetable, assignments, onGridChange, is
           <div className="bg-gray-900 rounded-2xl p-6 w-full max-w-sm border border-white/10">
             <h3 className="text-lg font-semibold text-white mb-4">Add New Period</h3>
             <div className="space-y-4">
-              <div><label className="block text-sm text-white/70 mb-1">Label (e.g., "9th Period")</label><input type="text" value={newPeriod.label} onChange={(e) => setNewPeriod({...newPeriod, label: e.target.value})} className="w-full px-3 py-2 bg-white/10 border border-white/20 rounded-lg text-white" /></div>
+              <div><label className="block text-sm text-white/70 mb-1">Label (e.g., &quot;9th Period&quot;)</label><input type="text" value={newPeriod.label} onChange={(e) => setNewPeriod({...newPeriod, label: e.target.value})} className="w-full px-3 py-2 bg-white/10 border border-white/20 rounded-lg text-white" /></div>
               <div className="grid grid-cols-2 gap-2">
                 <div><label className="block text-sm text-white/70 mb-1">Start Time</label><input type="time" value={newPeriod.start_time} onChange={(e) => setNewPeriod({...newPeriod, start_time: e.target.value})} className="w-full px-3 py-2 bg-white/10 border border-white/20 rounded-lg text-white" /></div>
                 <div><label className="block text-sm text-white/70 mb-1">End Time</label><input type="time" value={newPeriod.end_time} onChange={(e) => setNewPeriod({...newPeriod, end_time: e.target.value})} className="w-full px-3 py-2 bg-white/10 border border-white/20 rounded-lg text-white" /></div>
@@ -169,7 +193,7 @@ export default function TimetableGrid({ timetable, assignments, onGridChange, is
       )}
 
       {pickerOpen && pickerCell && (
-        <TimetableCellPicker isOpen={pickerOpen} cell={pickerCell} assignments={assignments} onSave={handlePickerSave} onCancel={() => { setPickerOpen(false); setPickerCell(null); }} />
+        <TimetableCellPicker key={pickerOpen ? `${pickerCell?.day_of_week}-${pickerCell?.period_no}` : 'closed'} isOpen={pickerOpen} cell={pickerCell} assignments={assignments} subjects={timetable.subjects || []} onSave={handlePickerSave} onCancel={() => { setPickerOpen(false); setPickerCell(null); }} />
       )}
     </>
   );
