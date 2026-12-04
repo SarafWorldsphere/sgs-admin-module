@@ -69,10 +69,21 @@ async function syncClassMap(tx, teacherId, classMap, academicYear) {
     }
   }
 
+  // Scoped to one academic year, and that is load-bearing.
+  //
+  // This replaces: anything of the teacher's not in the submitted set is
+  // withdrawn. The form sends the current year's blocks, so without this
+  // filter every earlier year would look "not submitted" and be deactivated.
+  // On sss-test that is 459 TEST_2025-26 rows against 127 real ones — one
+  // save on any teacher would have wiped the lot.
+  //
+  // Read and write must agree on the year, so the GET the form loads from is
+  // filtered the same way.
   const existing = await tx`
     SELECT assignment_id, class_id, section, subject_name, is_active
     FROM public.teacher_class_subject_map
     WHERE teacher_id::text = ${String(teacherId)}
+      AND academic_year = ${year}
   `;
 
   const seen = new Set();

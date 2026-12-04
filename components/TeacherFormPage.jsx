@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { ArrowLeft, Plus, X, Check } from 'lucide-react';
 import AlertModal from './AlertModal';
+import ConfirmModal from './ConfirmModal';
 import { isValidName, isValidEmail, isGmailEmail, isValidPhone, normalizePhone } from '../lib/validators';
 import { formatClassName } from '../lib/format-class-name';
 import { fetchWithAuth } from '../lib/fetchWithAuth';
@@ -26,6 +27,10 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
   });
 
   const [assignments, setAssignments] = useState([]);
+  // What the teacher had when the form opened. The save replaces, so this is
+  // the only way to know what a save is about to withdraw.
+  const [loadedAssignments, setLoadedAssignments] = useState([]);
+  const [confirmState, setConfirmState] = useState({ isOpen: false, message: '' });
   const [primaryIndex, setPrimaryIndex] = useState(-1);
   const [sectionsByClass, setSectionsByClass] = useState({});
   // Subjects per class. allSubjects stays as the fallback for a row whose
@@ -198,6 +203,8 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
         }
 
         setAssignments(assignmentList);
+        // Snapshot for the withdrawal check in handleSubmit.
+        setLoadedAssignments(JSON.parse(JSON.stringify(assignmentList)));
 
         // Determine primary
         let pIdx = -1;
@@ -303,12 +310,64 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
     return Object.keys(e).length === 0;
   };
 
+  /**
+   * Assignments this save would withdraw.
+   *
+   * The save replaces: a class-subject pair that was loaded and is no longer
+   * selected is deactivated. That is correct for unticking a subject, but it
+   * makes editing the wrong block quietly destructive — a teacher's five
+   * assignments on another class were removed that way, by someone who meant
+   * to add a class and changed an existing one instead.
+   *
+   * Returns a readable list, grouped by class, so the confirmation names what
+   * is going rather than just how much.
+   */
+  const assignmentsToBeRemoved = () => {
+    const key = (cid, sec, subj) =>
+      `${String(cid).trim()}::${String(sec).trim().toLowerCase()}`
+      + `::${String(subj).trim().replace(/\s+/g, ' ').toLowerCase()}`;
+
+    const keeping = new Set();
+    for (const a of assignments) {
+      for (const subj of a.subjects || []) keeping.add(key(a.class_id, a.section, subj));
+    }
+
+    const lost = new Map();
+    for (const a of loadedAssignments) {
+      for (const subj of a.subjects || []) {
+        if (keeping.has(key(a.class_id, a.section, subj))) continue;
+        const label = `${classLabel(a.class_id) || `Class ${a.class_id}`} ${a.section}`.trim();
+        if (!lost.has(label)) lost.set(label, []);
+        lost.get(label).push(subj);
+      }
+    }
+    return lost;
+  };
+
   // ---- submit (Step 3b) ----
-  const handleSubmit = async () => {
+  const handleSubmit = async (confirmed = false) => {
     if (!validate()) {
       // scroll to top so the errors are visible
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
+    }
+
+    if (!confirmed) {
+      const lost = assignmentsToBeRemoved();
+      if (lost.size > 0) {
+        const total = Array.from(lost.values()).reduce((n, list) => n + list.length, 0);
+        const detail = Array.from(lost.entries())
+          .map(([cls, subs]) => `${cls}: ${subs.join(', ')}`)
+          .join(' · ');
+        setConfirmState({
+          isOpen: true,
+          message:
+            `Saving will remove ${total} assignment${total === 1 ? '' : 's'} — ${detail}. `
+            + 'The teacher will no longer be able to take those subjects, and their '
+            + 'timetable slots for them will stop saving. Continue?',
+        });
+        return;
+      }
     }
 
     setSaving(true);
@@ -704,7 +763,9 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
             </button>
             <button
               type="button"
-              onClick={handleSubmit}
+              // Wrapped: a bare handler receives the click event, which is
+              // truthy, and would satisfy `confirmed` and skip the warning.
+              onClick={() => handleSubmit()}
               disabled={saving}
               className="px-6 py-3 bg-blue-600 text-white rounded-xl font-semibold hover:shadow-lg transition disabled:opacity-50"
             >
@@ -713,6 +774,17 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
           </div>
         </div>
       </div>
+
+      <ConfirmModal
+        isOpen={confirmState.isOpen}
+        title="Remove these assignments?"
+        message={confirmState.message}
+        confirmText="Remove and save"
+        cancelText="Go back"
+        variant="danger"
+        onConfirm={() => { setConfirmState({ isOpen: false, message: '' }); handleSubmit(true); }}
+        onCancel={() => setConfirmState({ isOpen: false, message: '' })}
+      />
 
       <AlertModal
         isOpen={alertState.isOpen}
