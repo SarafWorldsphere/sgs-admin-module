@@ -25,6 +25,14 @@ export async function GET(request) {
 
     const { searchParams } = new URL(request.url);
     const teacherId = (searchParams.get('teacher_id') || '').trim();
+    // One year at a time. The teacher form renders a block per class-section
+    // returned here, and without this it showed every year at once — eight
+    // blocks for a teacher with two real ones, six of them left over from the
+    // TEST_2025-26 seed. More blocks is not just clutter: the save replaces
+    // what it is given, so the more rows on screen the easier it is to
+    // rewrite the wrong one.
+    const academicYear =
+      String(searchParams.get('academic_year') || '').trim() || DEFAULT_ACADEMIC_YEAR;
 
     if (!teacherId) {
       return NextResponse.json({ error: 'teacher_id is required' }, { status: 400 });
@@ -57,6 +65,7 @@ export async function GET(request) {
       FROM public.teacher_class_subject_map
       WHERE tenant_id = ${tenantId}
         AND teacher_id::text = ${teacherRows[0].teacher_id}
+        AND academic_year = ${academicYear}
         AND (is_active IS NULL OR is_active)
       ORDER BY class_id, section, subject_name
     `;
