@@ -113,8 +113,14 @@ export default function TimetableCellPicker({ isOpen, cell, assignments, subject
                 <Trash2 size={16} /> Remove
               </button>
             )}
+            {/*
+              "Apply", not "Save Slot". This button does not save anything —
+              it puts the choice into the grid, and the whole timetable is
+              written later by Save Timetable. Calling it Save was the reason
+              admins thought an edit had been stored when it had not.
+            */}
             <button onClick={handleSave} disabled={!canSave} className="flex-1 py-2.5 bg-blue-600 text-white rounded-xl font-semibold hover:bg-blue-700 transition disabled:opacity-50">
-              Save Slot
+              Apply to grid
             </button>
           </div>
         </motion.div>

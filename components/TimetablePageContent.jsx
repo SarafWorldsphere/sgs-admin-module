@@ -129,12 +129,39 @@ export default function TimetablePageContent() {
   const handleGridChange = (newTimetable) => { setTimetable(newTimetable); setHasUnsavedChanges(true); };
 
   const handleSave = async () => {
-    if (!timetable || viewMode !== 'class') return;
+    if (!timetable) return;
+    // Teacher view is read-only, and this used to return in silence: the
+    // button appeared to do nothing at all. Say why.
+    if (viewMode !== 'class') {
+      showAlert(
+        'A timetable is edited by class. Switch to class view to make changes.',
+        'info',
+        'Read-only view'
+      );
+      return;
+    }
     const unresolvedSlots = timetable.days.flatMap((day) => day.slots)
       .filter((slot) => slot.import_issue || slot.subject_warning);
     if (unresolvedSlots.length > 0) {
       showAlert(
         'Resolve the flagged teacher assignments and subject names in the grid before saving.',
+        'warning',
+        'Review Required'
+      );
+      return;
+    }
+
+    // A slot with a subject but no teacher is skipped by the loop below, and
+    // was skipped silently: the admin entered it, pressed Save, saw "Saved
+    // N slots", and the cell was gone on the next load. Refuse instead, the
+    // same way an unresolved import issue is refused above.
+    const missingTeacher = timetable.days.flatMap((day) =>
+      day.slots.filter((slot) => slot.subject_name && !slot.teacher_id));
+    if (missingTeacher.length > 0) {
+      showAlert(
+        `${missingTeacher.length} slot${missingTeacher.length === 1 ? '' : 's'} `
+        + `${missingTeacher.length === 1 ? 'has' : 'have'} a subject but no teacher. `
+        + 'Pick a teacher, or remove the slot, before saving.',
         'warning',
         'Review Required'
       );
@@ -457,7 +484,31 @@ export default function TimetablePageContent() {
         ) : loading ? (
           <div className="bg-white/5 border border-white/10 rounded-2xl p-12 text-center text-white/50 flex items-center justify-center gap-3"><RefreshCw className="animate-spin" size={20} /> Loading timetable…</div>
         ) : timetable ? (
-          <TimetableGrid timetable={timetable} assignments={assignments} onGridChange={handleGridChange} isReadOnly={viewMode === 'teacher'} onPeriodChange={handlePeriodChange} />
+          <>
+            {/*
+              Editing a cell changes the grid in memory only — the whole
+              timetable is written in one request, because the clash checks
+              run across every slot at once and a per-slot save would reject
+              the first half of any rearrangement.
+              That is right, but nothing said so: the dialog's button read
+              "Save Slot", and the only hint afterwards was a small "Unsaved"
+              chip in a crowded toolbar. Admins reasonably believed the change
+              was stored. This says it plainly, above the grid they are
+              looking at.
+            */}
+            {hasUnsavedChanges && (
+              <div className="mb-4 flex items-start gap-3 rounded-2xl border border-yellow-500/30 bg-yellow-500/10 px-4 py-3 text-sm text-yellow-200">
+                <AlertCircle size={18} className="mt-0.5 shrink-0" />
+                <span>
+                  <strong className="font-semibold">Not saved yet.</strong>{' '}
+                  Your changes are only on this screen. Click{' '}
+                  <strong className="font-semibold">Save Timetable</strong> to apply
+                  them for everyone — leaving the page will discard them.
+                </span>
+              </div>
+            )}
+            <TimetableGrid timetable={timetable} assignments={assignments} onGridChange={handleGridChange} isReadOnly={viewMode === 'teacher'} onPeriodChange={handlePeriodChange} />
+          </>
         ) : null}
       </div>
 
