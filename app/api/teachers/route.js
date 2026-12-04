@@ -1,8 +1,115 @@
 import { NextResponse } from 'next/server';
-import { sql } from '../../../lib/db';
+import { sql, transaction } from '../../../lib/db';
 import { verifyAdminToken } from '../../../lib/auth-verify';
 
 // ---- Helpers -----------------------------------------------------------
+
+/** Same normalisation the timetable validator uses, so the two agree. */
+const subjectKey = (value) =>
+  String(value || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+
+/**
+ * Write the teacher's class-and-subject assignments.
+ *
+ * The Add/Edit Teacher form has always collected these — a grid of class,
+ * section and subjects — and sent them as `class_map`. This route ignored the
+ * field completely. `teacher_master` holds one class_id and the subjects as a
+ * comma-joined string, so everything multi-class was dropped on save, and the
+ * form then re-read the real assignments on next open and showed edits that
+ * had never been stored.
+ *
+ * It mattered beyond that screen: `teacher_class_subject_map` is what the
+ * timetable save validates against, and what the faculty module reads to
+ * decide which classes and subjects a teacher may work in. A teacher created
+ * here had no rows, so their timetable slots were refused with "Teacher N is
+ * not assigned to subject X", and they saw only their primary class.
+ *
+ * Until now the only way to create a row was Timetable → Bulk Assign Teacher.
+ *
+ * **Replace, not merge.** The form loads the teacher's full set of
+ * assignments before editing, so what it sends is the complete intended
+ * picture: a subject the admin unticked has to be withdrawn, or removals
+ * would never take effect. Withdrawn means `is_active = false`, never a
+ * delete — a timetable may already reference it, and the row is also the
+ * record that the assignment once existed.
+ *
+ * Called inside the caller's transaction so the teacher and the assignments
+ * are one write: a teacher is never left created but unassigned.
+ */
+async function syncClassMap(tx, teacherId, classMap) {
+  const desired = new Map();
+  for (const entry of classMap) {
+    const classId = toBigintOrNull(entry?.class_id);
+    const section = String(entry?.section || '').trim();
+    if (!classId || !section) continue;
+    for (const subject of Array.isArray(entry?.subjects) ? entry.subjects : []) {
+      // Runs of whitespace collapsed before storing, not only before
+      // comparing. The timetable validator normalises on the way in, but the
+      // faculty module matches this name against subject_master with ILIKE,
+      // which is case-insensitive and nothing else: "Social  Science" stored
+      // here would never match "Social Science" there, and the subject would
+      // quietly disappear from the teacher's own screens. Case is left as the
+      // admin typed it, since ILIKE does not care.
+      const name = String(subject || '').trim().replace(/\s+/g, ' ');
+      if (!name) continue;
+      // Keyed on the normalised form so "Social  Science" and "social science"
+      // cannot become two assignments for the same thing.
+      desired.set(`${classId}::${section.toLocaleLowerCase()}::${subjectKey(name)}`, {
+        classId,
+        section,
+        name,
+        isClassTeacher: Boolean(entry?.is_class_teacher),
+      });
+    }
+  }
+
+  const existing = await tx`
+    SELECT assignment_id, class_id, section, subject_name, is_active
+    FROM public.teacher_class_subject_map
+    WHERE teacher_id::text = ${String(teacherId)}
+  `;
+
+  const seen = new Set();
+  for (const row of existing) {
+    const key = `${row.class_id}::${String(row.section || '').trim().toLocaleLowerCase()}`
+      + `::${subjectKey(row.subject_name)}`;
+    const wanted = desired.get(key);
+    if (wanted) {
+      seen.add(key);
+      if (row.is_active === false) {
+        await tx`
+          UPDATE public.teacher_class_subject_map
+          SET is_active = true, is_class_teacher = ${wanted.isClassTeacher}
+          WHERE assignment_id = ${row.assignment_id}
+        `;
+      } else {
+        await tx`
+          UPDATE public.teacher_class_subject_map
+          SET is_class_teacher = ${wanted.isClassTeacher}
+          WHERE assignment_id = ${row.assignment_id}
+        `;
+      }
+    } else if (row.is_active !== false) {
+      await tx`
+        UPDATE public.teacher_class_subject_map
+        SET is_active = false
+        WHERE assignment_id = ${row.assignment_id}
+      `;
+    }
+  }
+
+  for (const [key, want] of desired) {
+    if (seen.has(key)) continue;
+    await tx`
+      INSERT INTO public.teacher_class_subject_map (
+        teacher_id, class_id, section, subject_name, is_class_teacher, is_active
+      ) VALUES (
+        ${String(teacherId)}, ${want.classId}, ${want.section},
+        ${want.name}, ${want.isClassTeacher}, true
+      )
+    `;
+  }
+}
 
 function normalizePhone(phone) {
   if (!phone) return null;
@@ -133,18 +240,29 @@ export async function POST(request) {
     const normalizedPhone = normalizePhone(phone);
     const classIdValue = toBigintOrNull(classId);
 
-    const result = await sql`
-      INSERT INTO teacher_master (
-        teacher_code, full_name, subject_name, class_id, 
-        section_1, section_2, role, phone, email_id, is_active
-      ) VALUES (
-        ${teacherCode}, ${name}, ${subject || null}, ${classIdValue},
-        ${section1 || null}, ${null}, ${role}, 
-        ${normalizedPhone}, ${email}, ${status === 'Active' || status === true || status === undefined}
-      ) RETURNING *
-    `;
+    // One transaction: a teacher is never created without the assignments
+    // the admin just entered for them.
+    const teacher = await transaction(async (tx) => {
+      const inserted = await tx`
+        INSERT INTO teacher_master (
+          teacher_code, full_name, subject_name, class_id,
+          section_1, section_2, role, phone, email_id, is_active
+        ) VALUES (
+          ${teacherCode}, ${name}, ${subject || null}, ${classIdValue},
+          ${section1 || null}, ${null}, ${role},
+          ${normalizedPhone}, ${email}, ${status === 'Active' || status === true || status === undefined}
+        ) RETURNING *
+      `;
+      // Only when the caller sent the field. An absent class_map means "not
+      // my concern", not "remove everything" — other callers of this route
+      // must not have a teacher's assignments wiped out from under them.
+      if (Array.isArray(body.class_map)) {
+        await syncClassMap(tx, inserted[0].teacher_id, body.class_map);
+      }
+      return inserted[0];
+    });
 
-    return NextResponse.json({ success: true, teacher: result[0] }, { status: 201 });
+    return NextResponse.json({ success: true, teacher }, { status: 201 });
   } catch (error) {
     console.error('🔥 Error adding teacher:', error.message);
     return NextResponse.json({ error: friendlyDbError(error) }, { status: 500 });
@@ -195,23 +313,30 @@ export async function PUT(request) {
     const normalizedPhone = normalizePhone(phone);
     const classIdValue = toBigintOrNull(classId);
 
-    const result = await sql`
-      UPDATE teacher_master SET
-        full_name = ${name},
-        subject_name = ${subject || null},
-        class_id = ${classIdValue},
-        section_1 = ${section1 || null},
-        role = ${role},
-        phone = ${normalizedPhone},
-        email_id = ${email},
-        is_active = ${status === 'Active' || status === true || status === undefined}
-      WHERE teacher_code = ${teacherCode} OR teacher_id::text = ${teacherCode}
-      RETURNING *
-    `;
+    const teacher = await transaction(async (tx) => {
+      const updated = await tx`
+        UPDATE teacher_master SET
+          full_name = ${name},
+          subject_name = ${subject || null},
+          class_id = ${classIdValue},
+          section_1 = ${section1 || null},
+          role = ${role},
+          phone = ${normalizedPhone},
+          email_id = ${email},
+          is_active = ${status === 'Active' || status === true || status === undefined}
+        WHERE teacher_code = ${teacherCode} OR teacher_id::text = ${teacherCode}
+        RETURNING *
+      `;
+      if (updated.length === 0) return null;
+      if (Array.isArray(body.class_map)) {
+        await syncClassMap(tx, updated[0].teacher_id, body.class_map);
+      }
+      return updated[0];
+    });
 
-    if (result.length === 0) return NextResponse.json({ error: 'Teacher not found' }, { status: 404 });
+    if (!teacher) return NextResponse.json({ error: 'Teacher not found' }, { status: 404 });
 
-    return NextResponse.json({ success: true, teacher: result[0] });
+    return NextResponse.json({ success: true, teacher });
   } catch (error) {
     console.error('🔥 Error updating teacher:', error.message);
     return NextResponse.json({ error: friendlyDbError(error) }, { status: 500 });
