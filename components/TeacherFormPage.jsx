@@ -28,6 +28,10 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
   const [assignments, setAssignments] = useState([]);
   const [primaryIndex, setPrimaryIndex] = useState(-1);
   const [sectionsByClass, setSectionsByClass] = useState({});
+  // Subjects per class. allSubjects stays as the fallback for a row whose
+  // class has not been chosen yet, and for a class whose own list fails to
+  // load — an empty picker would be worse than a wide one.
+  const [subjectsByClass, setSubjectsByClass] = useState({});
 
   const [errors, setErrors] = useState({});
   const [alertState, setAlertState] = useState({ isOpen: false, title: '', message: '', variant: 'error' });
@@ -52,6 +56,33 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
       setSectionsByClass((prev) => ({ ...prev, [cid]: [] }));
     }
   }, [sectionsByClass]);
+
+  /**
+   * Subjects for one class, cached — the same shape as fetchSections above.
+   *
+   * The list was fetched once, school-wide, and offered for every class. So a
+   * teacher could be given "Composite Sanskrit" in a class whose
+   * subject_master has only seven subjects, none of them that. The assignment
+   * saved happily and then nothing worked: the timetable refuses the slot with
+   * `Subject "X" is not active in subject_master for class N`, and the faculty
+   * module, which matches the assignment's subject name back to subject_master
+   * within the class, resolves nothing and shows the teacher no subjects.
+   *
+   * Offering only what the class actually teaches makes that unreachable.
+   */
+  const fetchSubjectsForClass = useCallback(async (classId) => {
+    if (!classId) return;
+    const cid = String(classId);
+    if (subjectsByClass[cid]) return;
+    try {
+      const res = await fetchWithAuth(`${API_BASE_URL}/subjects?class_id=${cid}`);
+      const data = await res.json();
+      setSubjectsByClass((prev) => ({ ...prev, [cid]: Array.isArray(data) ? data : [] }));
+    } catch (err) {
+      console.error('Error loading subjects for class:', err);
+      setSubjectsByClass((prev) => ({ ...prev, [cid]: [] }));
+    }
+  }, [subjectsByClass]);
 
   // ---- initial load (classes + subjects) ----
   useEffect(() => {
@@ -184,6 +215,7 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
         const classIdsToFetch = new Set(assignmentList.map((a) => String(a.class_id)));
         for (const cid of classIdsToFetch) {
           fetchSections(cid);
+          fetchSubjectsForClass(cid);
         }
 
         setLoading(false);
@@ -219,6 +251,7 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
     );
     if (patch.class_id !== undefined) {
       fetchSections(patch.class_id);
+      fetchSubjectsForClass(patch.class_id);
     }
   };
 
@@ -347,6 +380,14 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
   const sectionsForClass = (classId) => {
     if (!classId) return [];
     return sectionsByClass[String(classId)] || [];
+  };
+
+  // Only what this class teaches. Falls back to the school-wide list while no
+  // class is chosen, or if that class's own list could not be loaded.
+  const subjectsForClass = (classId) => {
+    if (!classId) return allSubjects;
+    const scoped = subjectsByClass[String(classId)];
+    return Array.isArray(scoped) && scoped.length ? scoped : allSubjects;
   };
 
   if (loading) {
@@ -597,7 +638,7 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
                         <label className="block text-xs font-medium text-white/70 mb-1">Subjects Taught</label>
                         <div className="max-h-40 overflow-y-auto bg-white/5 border border-white/10 rounded-lg p-2">
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                            {allSubjects.map((s) => {
+                            {subjectsForClass(a.class_id).map((s) => {
                               const name = s.subject_name;
                               const checked = a.subjects.includes(name);
                               return (
@@ -617,7 +658,7 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
                                 </label>
                               );
                             })}
-                            {allSubjects.length === 0 && (
+                            {subjectsForClass(a.class_id).length === 0 && (
                               <div className="text-white/50 text-xs">No subjects found.</div>
                             )}
                           </div>
