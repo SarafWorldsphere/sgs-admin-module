@@ -123,6 +123,11 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
         const grouped = new Map(); // use Map with string keys to preserve order
         if (Array.isArray(mapRows)) {
           for (const r of mapRows) {
+            // Withdrawn assignments are history, not current state. They were
+            // shown pre-selected, which was merely wrong while the form's
+            // class_map was discarded on save — now that it is written, a save
+            // would quietly reinstate an assignment someone had removed.
+            if (r.is_active === false) continue;
             const cid = String(r.class_id ?? '').trim();
             const sec = String(r.section ?? '').trim();
             if (!cid || !sec) continue; // skip malformed
