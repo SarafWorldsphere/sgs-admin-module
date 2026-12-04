@@ -10,7 +10,8 @@ import {
   Settings,
   Menu,
   X,
-  Calendar
+  Calendar,
+  LogOut
 } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -25,6 +26,7 @@ export default function AdminLayout({
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
   const pathname = usePathname();
   const userName = 'Admin';
@@ -181,6 +183,19 @@ export default function AdminLayout({
               );
             })}
           </nav>
+          <div className="mt-6 border-t border-white/10 pt-4">
+  <button
+    type="button"
+    onClick={() => setShowLogoutConfirm(true)}
+    title="Sign out"
+    className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-red-400 hover:text-white hover:bg-red-500/20 transition-all"
+  >
+    <LogOut size={20} />
+    {isExpanded && (
+      <span className="font-medium">Sign out</span>
+    )}
+  </button>
+</div>
         </div>
 
       </>
@@ -290,16 +305,7 @@ export default function AdminLayout({
               </div>
 
               <div className="flex items-center gap-3 flex-shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    sessionStorage.removeItem('admin_token');
-                    window.location.replace(`${LOGIN_PORTAL_URL.replace(/\/$/, '')}/logout`);
-                  }}
-                  className="rounded-lg bg-white/10 px-3 py-2 text-sm text-white hover:bg-white/20 transition"
-                >
-                  Sign out
-                </button>
+               
                 <div className="w-10 h-10 sm:w-12 sm:h-12 relative rounded-xl overflow-hidden border border-yellow-400/20">
                   <Image
                     src="/sgslogo.jpeg"
@@ -322,6 +328,60 @@ export default function AdminLayout({
           {children}
         </div>
       </main>
+            <AnimatePresence>
+        {showLogoutConfirm && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.9, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.9, y: 20 }}
+              className="w-full max-w-md rounded-2xl border border-white/10 bg-slate-900 p-6 shadow-2xl"
+            >
+              <div className="flex items-center gap-3 mb-4">
+                <div className="rounded-full bg-red-500/20 p-3">
+                  <LogOut className="text-red-400" size={24} />
+                </div>
+
+                <h2 className="text-xl font-bold text-white">
+                  Confirm Sign Out
+                </h2>
+              </div>
+
+              <p className="text-white/60 mb-7">
+                Are you sure you want to sign out of your Admin account?
+              </p>
+
+              <div className="flex justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setShowLogoutConfirm(false)}
+                  className="rounded-lg border border-white/20 px-5 py-2.5 text-white hover:bg-white/10 transition"
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    sessionStorage.removeItem('admin_token');
+                    window.location.replace(
+                      `${LOGIN_PORTAL_URL.replace(/\/$/, '')}/logout`
+                    );
+                  }}
+                  className="rounded-lg bg-red-600 px-5 py-2.5 font-semibold text-white hover:bg-red-700 transition"
+                >
+                  Yes, Sign Out
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -108,7 +108,7 @@ const StudentFormWizard = ({ isOpen, onClose, onSuccess, editData, theme = 'dark
     let v = value;
     if (name.includes('phone')) v = value.replace(/[^\d]/g, '').slice(0, 10);
     if (name === 'roll_no') v = value.replace(/[^\d]/g, '').slice(0, 3);
-    if (name === 'admission_no') v = value.replace(/[^\d]/g, '').slice(0, 10);
+    if (name === 'admission_no') v = value.slice(0, 10);
 
     if (name === 'class_id') {
       setFormData((prev) => ({ ...prev, class_id: v, section: '' }));
@@ -122,8 +122,9 @@ const StudentFormWizard = ({ isOpen, onClose, onSuccess, editData, theme = 'dark
   const validateStep = (stepNumber) => {
     const e = {};
     if (stepNumber === 1) {
-      if (!formData.admission_no) e.admission_no = 'Student ID is required';
-      else if (!/^\d+$/.test(String(formData.admission_no).trim())) e.admission_no = 'Admission Number must contain digits only';
+     if (!formData.admission_no || !formData.admission_no.trim()) {
+  e.admission_no = 'Student ID is required';
+}
       if (!formData.full_name) e.full_name = 'Student Name is required';
       else if (!isValidName(formData.full_name)) e.full_name = 'Name can only contain letters, spaces, dots, hyphens and apostrophes';
       if (!formData.class_id) e.class_id = 'Please select a class';
