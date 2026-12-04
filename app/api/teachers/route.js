@@ -8,6 +8,11 @@ import { verifyAdminToken } from '../../../lib/auth-verify';
 const subjectKey = (value) =>
   String(value || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
 
+// Declared the same way, and with the same value, as in the timetable routes.
+// teacher_class_subject_map.academic_year is NOT NULL with no default, and the
+// teacher form has no year field — it describes who teaches what now.
+const DEFAULT_ACADEMIC_YEAR = '2026-27';
+
 /**
  * Write the teacher's class-and-subject assignments.
  *
@@ -36,7 +41,8 @@ const subjectKey = (value) =>
  * Called inside the caller's transaction so the teacher and the assignments
  * are one write: a teacher is never left created but unassigned.
  */
-async function syncClassMap(tx, teacherId, classMap) {
+async function syncClassMap(tx, teacherId, classMap, academicYear) {
+  const year = String(academicYear || '').trim() || DEFAULT_ACADEMIC_YEAR;
   const desired = new Map();
   for (const entry of classMap) {
     const classId = toBigintOrNull(entry?.class_id);
@@ -102,10 +108,11 @@ async function syncClassMap(tx, teacherId, classMap) {
     if (seen.has(key)) continue;
     await tx`
       INSERT INTO public.teacher_class_subject_map (
-        teacher_id, class_id, section, subject_name, is_class_teacher, is_active
+        teacher_id, class_id, section, subject_name,
+        academic_year, is_class_teacher, is_active
       ) VALUES (
         ${String(teacherId)}, ${want.classId}, ${want.section},
-        ${want.name}, ${want.isClassTeacher}, true
+        ${want.name}, ${year}, ${want.isClassTeacher}, true
       )
     `;
   }
@@ -257,7 +264,7 @@ export async function POST(request) {
       // my concern", not "remove everything" — other callers of this route
       // must not have a teacher's assignments wiped out from under them.
       if (Array.isArray(body.class_map)) {
-        await syncClassMap(tx, inserted[0].teacher_id, body.class_map);
+        await syncClassMap(tx, inserted[0].teacher_id, body.class_map, body.academic_year);
       }
       return inserted[0];
     });
@@ -329,7 +336,7 @@ export async function PUT(request) {
       `;
       if (updated.length === 0) return null;
       if (Array.isArray(body.class_map)) {
-        await syncClassMap(tx, updated[0].teacher_id, body.class_map);
+        await syncClassMap(tx, updated[0].teacher_id, body.class_map, body.academic_year);
       }
       return updated[0];
     });

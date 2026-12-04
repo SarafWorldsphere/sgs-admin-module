@@ -8,6 +8,9 @@ import {
 
 const subjectKey = (value) => String(value || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
 
+// Declared the same way, and with the same value, as in the timetable routes.
+const DEFAULT_ACADEMIC_YEAR = '2026-27';
+
 // GET /api/teacher-class-map?teacher_id=T001
 // Returns the teacher's class map rows (Active only).
 export async function GET(request) {
@@ -168,6 +171,8 @@ export async function POST(request) {
       });
     }
 
+    const academicYear = String(body?.academic_year || '').trim() || DEFAULT_ACADEMIC_YEAR;
+
     let created = 0;
     let reactivated = 0;
     await transaction(async (tx) => {
@@ -197,12 +202,17 @@ export async function POST(request) {
           continue;
         }
 
+        // academic_year is NOT NULL with no default, and was omitted here —
+        // so every Bulk Assign failed with a 23502 and the screen showed the
+        // generic "could not save" message. It is the reason teachers had no
+        // assignments even though this is the screen for creating them.
         await tx`
           INSERT INTO public.teacher_class_subject_map (
-            tenant_id, teacher_id, class_id, section, subject_name, is_class_teacher, is_active
+            tenant_id, teacher_id, class_id, section, subject_name,
+            academic_year, is_class_teacher, is_active
           ) VALUES (
             ${tenantId}, ${teacherId}, ${target.class_id}, ${target.section},
-            ${target.subject_name}, false, true
+            ${target.subject_name}, ${academicYear}, false, true
           )
         `;
         created += 1;
