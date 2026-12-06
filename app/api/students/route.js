@@ -33,7 +33,6 @@ function friendlyDbError(error) {
   const code = error?.code;
 
   if (code === '23505' || /duplicate key/i.test(msg)) {
-    if (msg.includes('student_email')) return 'This student email is already used by another student.';
     if (msg.includes('admission_no')) return 'A student with this admission number already exists.';
     if (msg.includes('sgs_parent_master_email_key')) return 'This parent email conflicts with an existing parent record.';
     return 'A duplicate record was detected. Please check the values and try again.';
@@ -55,42 +54,122 @@ function friendlyDbError(error) {
 
 function buildParentsFromPayload(body) {
   const list = [];
+
   const tryAdd = (name, email, phone, relationship) => {
-    if (!email || !String(email).trim()) return;
-    if (!isValidEmail(email)) return;
     if (!name || !String(name).trim()) return;
+
+    const cleanEmail =
+      email && isValidEmail(email)
+        ? String(email).trim().toLowerCase()
+        : null;
+
+    const cleanPhone = phone ? normalizePhone(phone) : null;
+
+    // Email or valid phone 
+    if (!cleanEmail && !cleanPhone) return;
+
     list.push({
       name: String(name).trim(),
-      email: String(email).trim().toLowerCase(),
-      phone: phone ? normalizePhone(phone) : null,
+      email: cleanEmail,
+      phone: cleanPhone,
       relationship,
     });
   };
+
   tryAdd(body.parent1_name, body.parent1_email, body.parent1_phone, 'parent');
   tryAdd(body.parent2_name, body.parent2_email, body.parent2_phone, 'parent');
   tryAdd(body.guardian_name, body.guardian_email, body.guardian_phone, 'guardian');
+
   return list;
 }
-
 async function reconcileParents(tx, studentId, parents) {
   const parentRefs = [];
+
   for (const p of parents) {
-    const rows = await tx`
-      INSERT INTO sgs_parent_master (full_name, email, phone, record_status, version_no)
-      VALUES (${p.name}, ${p.email}, ${p.phone}, 'Active', 1)
-      ON CONFLICT (email) DO UPDATE
-        SET full_name = EXCLUDED.full_name,
+    let parent = null;
+
+    // 1. First check by email
+    if (p.email) {
+      const emailRows = await tx`
+        SELECT parent_id
+        FROM sgs_parent_master
+        WHERE LOWER(email) = ${p.email}
+        LIMIT 1
+        FOR UPDATE
+      `;
+
+      if (emailRows.length > 0) {
+        parent = emailRows[0];
+      }
+    }
+
+    // 2. If email not found, check by phone
+    if (!parent && p.phone) {
+      const phoneRows = await tx`
+        SELECT parent_id
+        FROM sgs_parent_master
+        WHERE RIGHT(
+          regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g'),
+          10
+        ) = ${p.phone}
+        LIMIT 2
+        FOR UPDATE
+      `;
+
+      if (phoneRows.length > 1) {
+        throw new Error(
+          `Multiple parent records found with phone number ${p.phone}`
+        );
+      }
+
+      if (phoneRows.length === 1) {
+        parent = phoneRows[0];
+      }
+    }
+
+    // 3. Existing parent found - update details
+    if (parent) {
+      await tx`
+        UPDATE sgs_parent_master
+        SET
+          full_name = ${p.name},
+          phone = COALESCE(${p.phone}, phone),
+          email = COALESCE(email, ${p.email}),
+          updated_at = CURRENT_TIMESTAMP
+        WHERE parent_id = ${parent.parent_id}
+      `;
+    } else {
+      // 4. Create new parent
+      const rows = await tx`
+        INSERT INTO sgs_parent_master
+          (full_name, email, phone, record_status, version_no)
+        VALUES
+          (${p.name}, ${p.email}, ${p.phone}, 'Active', 1)
+        ON CONFLICT (email) DO UPDATE
+          SET
+            full_name = EXCLUDED.full_name,
             phone = COALESCE(EXCLUDED.phone, sgs_parent_master.phone),
             updated_at = CURRENT_TIMESTAMP
-      RETURNING parent_id
-    `;
-    if (rows.length > 0) {
-      parentRefs.push({ parent_id: rows[0].parent_id, relationship: p.relationship });
+        RETURNING parent_id
+      `;
+
+      if (rows.length > 0) {
+        parent = rows[0];
+      }
+    }
+
+    if (parent) {
+      parentRefs.push({
+        parent_id: parent.parent_id,
+        relationship: p.relationship,
+      });
     }
   }
 
+  // 5. Remove old mappings not present in current payload
   if (parentRefs.length > 0) {
     const keepIds = parentRefs.map((r) => r.parent_id);
+
     await tx`
       DELETE FROM sgs_parent_student_map
       WHERE student_id = ${studentId}
@@ -103,18 +182,21 @@ async function reconcileParents(tx, studentId, parents) {
     `;
   }
 
+  // 6. Map parent to student
   for (const ref of parentRefs) {
     await tx`
-      INSERT INTO sgs_parent_student_map (parent_id, student_id, relationship_type)
-      VALUES (${ref.parent_id}, ${studentId}, ${ref.relationship})
-      ON CONFLICT (parent_id, student_id) DO UPDATE
-        SET relationship_type = EXCLUDED.relationship_type
+      INSERT INTO sgs_parent_student_map
+        (parent_id, student_id, relationship_type)
+      VALUES
+        (${ref.parent_id}, ${studentId}, ${ref.relationship})
+      ON CONFLICT (parent_id, student_id)
+      DO UPDATE SET
+        relationship_type = EXCLUDED.relationship_type
     `;
   }
 
   return parentRefs.length;
 }
-
 // ============================================================================
 // GET /api/students
 // ============================================================================
@@ -122,22 +204,35 @@ async function reconcileParents(tx, studentId, parents) {
 export async function GET(request) {
   try {
     // I restored your original query which joins class master and filters correctly
-    const students = await sql`
-      SELECT 
-        s.admission_no, s.full_name, s.class_id, s.section, s.roll_no,
-        s.parent1_name, s.parent1_phone, s.parent1_email,
-        s.parent2_name, s.parent2_phone, s.parent2_email,
-        s.student_phone, s.student_email,
-        s.guardian_name, s.guardian_phone, s.guardian_email,
-        s.record_status, s.is_active,
-        c.class_name
-      FROM sgs_student_master s
-      LEFT JOIN sgs_class_master c ON c.class_id = s.class_id
-      WHERE s.record_status IN ('Active', 'Inactive')
-        AND s.full_name IS NOT NULL
-        AND s.full_name != ''
-      ORDER BY s.admission_no
-    `;
+   const students = await sql`
+  SELECT 
+    s.student_id,
+    s.admission_no,
+    s.full_name,
+    s.class_id,
+    s.section,
+    s.roll_no,
+    s.parent1_name,
+    s.parent1_phone,
+    s.parent1_email,
+    s.parent2_name,
+    s.parent2_phone,
+    s.parent2_email,
+    s.student_phone,
+    s.student_email,
+    s.guardian_name,
+    s.guardian_phone,
+    s.guardian_email,
+    s.record_status,
+    s.is_active,
+    c.class_name
+  FROM sgs_student_master s
+  LEFT JOIN sgs_class_master c ON c.class_id = s.class_id
+  WHERE s.record_status IN ('Active', 'Inactive')
+    AND s.full_name IS NOT NULL
+    AND s.full_name != ''
+  ORDER BY s.admission_no
+`;
     
     return NextResponse.json(students);
   } catch (error) {
@@ -203,21 +298,7 @@ if (parent2_email && !isGmailEmail(parent2_email)) {
   );
 }
 
-    if (student_email && String(student_email).trim()) {
-      const dupe = await sql`
-        SELECT admission_no, full_name
-        FROM sgs_student_master
-        WHERE LOWER(student_email) = LOWER(${String(student_email).trim()})
-          AND record_status IN ('Active', 'Inactive')
-        LIMIT 1
-      `;
-      if (dupe.length > 0) {
-        return NextResponse.json(
-          { error: `This student email is already used by ${dupe[0].admission_no}${dupe[0].full_name ? ` (${dupe[0].full_name})` : ''}. Each student must have a unique email.` },
-          { status: 400 }
-        );
-      }
-    }
+
 
     // Duplicate Roll No check
     if (roll_no && class_id && section) {
@@ -343,22 +424,7 @@ if (parent2_email && !isGmailEmail(parent2_email)) {
   );
 }
 
-    if (student_email && String(student_email).trim()) {
-      const dupe = await sql`
-        SELECT admission_no, full_name
-        FROM sgs_student_master
-        WHERE LOWER(student_email) = LOWER(${String(student_email).trim()})
-          AND admission_no != ${admission_no}
-          AND record_status IN ('Active', 'Inactive')
-        LIMIT 1
-      `;
-      if (dupe.length > 0) {
-        return NextResponse.json(
-          { error: `This student email is already used by ${dupe[0].admission_no}${dupe[0].full_name ? ` (${dupe[0].full_name})` : ''}. Each student must have a unique email.` },
-          { status: 400 }
-        );
-      }
-    }
+
 
     const parents = buildParentsFromPayload(body);
 const result = await withTransaction(async (tx) => {

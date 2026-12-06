@@ -11,6 +11,7 @@ import {
   Menu,
   X,
   Calendar,
+  UserPlus,
   LogOut
 } from 'lucide-react';
 import Image from 'next/image';
@@ -29,9 +30,23 @@ export default function AdminLayout({
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
   const pathname = usePathname();
-  const userName = 'Admin';
+ const [adminUser, setAdminUser] = useState<any>(null);
+
+const userName =
+  adminUser?.full_name ||
+  adminUser?.login_id ||
+  'Admin';
+
+const formattedUserName = userName
+  .replace(/([a-z])([A-Z])/g, '$1 $2')
+  .replace(/[_-]+/g, ' ')
+  .replace(/\s+/g, ' ')
+  .trim()
+  .replace(/\b\w/g, (char) => char.toUpperCase());
+  
   const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [isCheckingAuth, setIsCheckingAuth] = useState(true);
+  const [isCheckingAuth,
+     setIsCheckingAuth] = useState(true);
   const [authError, setAuthError] = useState('');
 
   useEffect(() => {
@@ -63,8 +78,12 @@ export default function AdminLayout({
           window.location.replace(LOGIN_PORTAL_URL);
           return;
         }
+const data = await response.json();
 
-        if (active) setIsAuthenticated(true);
+if (active) {
+  setAdminUser(data.user);
+  setIsAuthenticated(true);
+}
       } catch (error) {
         console.error('Unable to verify admin session:', error);
         setAuthError('Unable to verify your sign-in. Please refresh or try again.');
@@ -106,6 +125,13 @@ export default function AdminLayout({
       path: '/admin/timetable',
       color: 'from-orange-500 to-red-500'
     },
+    {
+  id: 'user-access',
+  name: 'Add Admin / HM',
+  icon: UserPlus,
+  path: '/admin/user-access',
+  color: 'from-cyan-500 to-blue-500'
+},
     {
       id: 'others',
       name: 'Others',
@@ -291,16 +317,18 @@ export default function AdminLayout({
                 </button>
 
                 <div className="min-w-0">
-                  <h2 className="text-lg sm:text-xl lg:text-2xl font-bold text-white flex items-center gap-2 truncate">
-                    <span>👋</span>
-                  <span className="truncate">
-  Welcome, {userName}!
-</span>
-                  </h2>
+          <h2 className="text-lg sm:text-xl lg:text-2xl font-bold text-white truncate">
+  Welcome, {formattedUserName}!
+</h2>
 
-                  <p className="text-white/50 text-xs sm:text-sm mt-0.5 hidden sm:block">
-                    Here's what's happening with SGS School today
-                  </p>
+<p className="text-white/50 text-xs sm:text-sm mt-1 hidden sm:block">
+     Records, Timetables & Notifications — streamlined effortlessly across your school.
+  
+</p>
+
+<p className="text-yellow-400/80 text-xs mt-1 hidden sm:block">
+  ✨ Powered by SWAIS AI
+</p>
                 </div>
               </div>
 

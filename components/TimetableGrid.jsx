@@ -44,6 +44,7 @@ export default function TimetableGrid({
   const [pickerCell, setPickerCell] = useState(null);
 
   const [addingPeriod, setAddingPeriod] = useState(false);
+  const [periodError, setPeriodError] = useState('');
   const [newPeriod, setNewPeriod] = useState({
     label: '',
     start_time: '',
@@ -225,30 +226,32 @@ export default function TimetableGrid({
     clearSelection();
   };
 
-  const handleAddPeriod = () => {
-    if (
-      !newPeriod.label.trim() ||
-      !newPeriod.start_time ||
-      !newPeriod.end_time
-    ) {
-      alert('Please enter period label, start time and end time.');
-      return;
-    }
+ const handleAddPeriod = () => {
+  if (
+    !newPeriod.label.trim() ||
+    !newPeriod.start_time ||
+    !newPeriod.end_time
+  ) {
+    setPeriodError('Please enter period label, start time and end time.');
+    return;
+  }
 
-    if (newPeriod.start_time >= newPeriod.end_time) {
-      alert('End time must be later than start time.');
-      return;
-    }
+  if (newPeriod.start_time >= newPeriod.end_time) {
+    setPeriodError('End time must be later than start time.');
+    return;
+  }
 
-    onPeriodChange('add', newPeriod);
+  setPeriodError('');
 
-    setAddingPeriod(false);
-    setNewPeriod({
-      label: '',
-      start_time: '',
-      end_time: '',
-    });
-  };
+  onPeriodChange('add', newPeriod);
+
+  setAddingPeriod(false);
+  setNewPeriod({
+    label: '',
+    start_time: '',
+    end_time: '',
+  });
+};
 
   const handleDeletePeriod = (periodId, periodNo) => {
     const hasData = days.some((day) =>
@@ -547,12 +550,13 @@ export default function TimetableGrid({
                 <input
                   type="text"
                   value={newPeriod.label}
-                  onChange={(event) =>
-                    setNewPeriod({
-                      ...newPeriod,
-                      label: event.target.value,
-                    })
-                  }
+                 onChange={(event) => {
+                 setNewPeriod({
+                 ...newPeriod,
+                 label: event.target.value,
+                });
+                  setPeriodError('');
+                }}
                   className="w-full px-3 py-2 bg-white/10 border border-white/20 rounded-lg text-white"
                 />
               </div>
@@ -566,40 +570,50 @@ export default function TimetableGrid({
                   <input
                     type="time"
                     value={newPeriod.start_time}
-                    onChange={(event) =>
-                      setNewPeriod({
-                        ...newPeriod,
-                        start_time: event.target.value,
-                      })
-                    }
+                  onChange={(event) => {
+                  setNewPeriod({
+                ...newPeriod,
+                start_time: event.target.value,
+                });
+              setPeriodError('');
+              }}
                     className="w-full px-3 py-2 bg-white/10 border border-white/20 rounded-lg text-white"
                   />
                 </div>
 
-                <div>
-                  <label className="block text-sm text-white/70 mb-1">
-                    End Time
-                  </label>
+            <div>
+  <label className="block text-sm text-white/70 mb-1">
+    End Time
+  </label>
 
-                  <input
-                    type="time"
-                    value={newPeriod.end_time}
-                    onChange={(event) =>
-                      setNewPeriod({
-                        ...newPeriod,
-                        end_time: event.target.value,
-                      })
-                    }
-                    className="w-full px-3 py-2 bg-white/10 border border-white/20 rounded-lg text-white"
-                  />
-                </div>
+  <input
+    type="time"
+    value={newPeriod.end_time}
+    onChange={(event) => {
+      setNewPeriod({
+        ...newPeriod,
+        end_time: event.target.value,
+      });
+      setPeriodError('');
+    }}
+    className="w-full px-3 py-2 bg-white/10 border border-white/20 rounded-lg text-white"
+  />
+</div>
               </div>
             </div>
+            {periodError && (
+  <p className="text-sm text-red-400">
+    {periodError}
+  </p>
+)}
 
             <div className="flex gap-2 mt-6">
               <button
                 type="button"
-                onClick={() => setAddingPeriod(false)}
+                onClick={() => {
+  setAddingPeriod(false);
+  setPeriodError('');
+}}
                 className="flex-1 py-2 bg-white/10 text-white rounded-lg hover:bg-white/20"
               >
                 Cancel

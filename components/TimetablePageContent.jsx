@@ -352,15 +352,33 @@ export default function TimetablePageContent() {
 
       const data = await response.json();
 
-      if (response.ok) {
-        setHasUnsavedChanges(false);
+     if (response.ok) {
+  // Reload timetable to get the latest teacher names from DB.
+  const query =
+    `class_id=${encodeURIComponent(selectedClass)}` +
+    `&section=${encodeURIComponent(selectedSection)}`;
 
-        showAlert(
-          `Saved ${data.saved ?? slots.length} timetable slots successfully.`,
-          'success',
-          'Timetable Saved'
-        );
-      } else if (response.status === 409) {
+  const refreshResponse = await fetchApi(
+    `${API_BASE_URL}/timetable?${query}`
+  );
+
+  const refreshedData = await refreshResponse.json();
+
+  if (!refreshResponse.ok) {
+    throw new Error(
+      refreshedData?.error || 'Timetable saved, but refresh failed.'
+    );
+  }
+
+  setTimetable(refreshedData);
+  setHasUnsavedChanges(false);
+
+  showAlert(
+    `Saved ${data.saved ?? slots.length} timetable slots successfully.`,
+    'success',
+    'Timetable Saved'
+  );
+}else if (response.status === 409) {
         showAlert(
           Array.isArray(data.conflicts)
             ? data.conflicts.map((c) => c.message || c.error || c).join('\n')
@@ -736,7 +754,7 @@ row.push(slot.subject_name);
         }
       } else if (action === 'delete') {
         const response = await fetchApi(
-          `${API_BASE_URL}/timetable/periods?id=${encodeURIComponent(data.periodId)}`,
+          `${API_BASE_URL}/timetable/periods?period_id=${encodeURIComponent(data.periodId)}`,
           {
             method: 'DELETE',
           }
@@ -987,19 +1005,31 @@ row.push(slot.subject_name);
             <RefreshCw className="animate-spin" size={20} />
             Loading timetable…
           </div>
-        ) : timetable ? (
-          <TimetableGrid
-            timetable={timetable}
-            assignments={assignments}
-            onGridChange={handleGridChange}
-            isReadOnly={viewMode === 'teacher'}
-            onPeriodChange={handlePeriodChange}
-          />
-        ) : (
-          <div className="rounded-2xl border border-white/10 bg-white/5 p-12 text-center text-white/50">
-            No timetable data available.
-          </div>
-        )}
+      ) : timetable?.period_validation ? (
+  <div className="rounded-xl border border-amber-400/30 bg-amber-500/10 p-6 text-center">
+    <h3 className="text-lg font-semibold text-amber-300">
+      {timetable.period_validation.type === 'ACADEMIC_YEAR_MISMATCH'
+        ? 'Academic Year Mismatch'
+        : 'Periods Not Configured'}
+    </h3>
+
+    <p className="mt-2 text-sm text-amber-100">
+      {timetable.period_validation.message}
+    </p>
+  </div>
+) : timetable ? (
+  <TimetableGrid
+    timetable={timetable}
+    assignments={assignments}
+    onGridChange={handleGridChange}
+    isReadOnly={viewMode === 'teacher'}
+    onPeriodChange={handlePeriodChange}
+  />
+) : (
+  <div className="rounded-2xl border border-white/10 bg-white/5 p-12 text-center text-white/50">
+    No timetable data available.
+  </div>
+)}
       </div>
 
      

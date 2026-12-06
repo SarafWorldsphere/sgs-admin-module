@@ -6,14 +6,18 @@ import { verifyAdminToken } from '../../../lib/auth-verify';
 // Resolve Academic Year from the selected Class and Section.
 async function getAcademicYear(classId, section, db = sql) {
   const rows = await db`
-    SELECT DISTINCT BTRIM(academic_year) AS academic_year
-    FROM sgs_class_master
-    WHERE class_id = ${classId}
-      AND section_name = ${section}
-      AND (record_status IS NULL OR record_status = 'Active')
-      AND academic_year IS NOT NULL
-      AND BTRIM(academic_year) <> ''
-  `;
+  SELECT DISTINCT BTRIM(academic_year) AS academic_year
+  FROM sgs_class_master
+  WHERE class_id = ${classId}
+    AND EXISTS (
+      SELECT 1
+      FROM unnest(string_to_array(COALESCE(section_name, ''), ',')) AS section_item(value)
+      WHERE UPPER(BTRIM(section_item.value)) = UPPER(${section})
+    )
+    AND (record_status IS NULL OR record_status = 'Active')
+    AND academic_year IS NOT NULL
+    AND BTRIM(academic_year) <> ''
+`;
 
   if (rows.length === 0) {
     return { error: 'Class/Section not found or Academic Year is missing', status: 404 };
@@ -56,21 +60,52 @@ export async function GET(request) {
 
     const academicYear = yearResult.academicYear;
 
-    // Fetch active periods for the selected Academic Year.
-    const periodRows = await sql`
-      SELECT
-        period_id,
-        period_no,
-        period_label,
-        start_time,
-        end_time,
-        is_teaching
-      FROM sgs_period_master
-      WHERE academic_year = ${academicYear}
-        AND schedule_type = 'full'
-        AND (record_status IS NULL OR record_status = 'Active')
-      ORDER BY period_no
-    `;
+  const periodRows = await sql`
+  SELECT
+    period_id,
+    period_no,
+    period_label,
+    start_time,
+    end_time,
+    is_teaching
+  FROM sgs_period_master
+  WHERE BTRIM(academic_year) = ${academicYear}
+    AND schedule_type = 'full'
+    AND (record_status IS NULL OR record_status = 'Active')
+  ORDER BY period_no
+`;
+
+// Validate Academic Year and available periods
+let periodValidation = null;
+
+if (periodRows.length === 0) {
+
+  const configuredYears = await sql`
+    SELECT DISTINCT BTRIM(academic_year) AS academic_year
+    FROM sgs_period_master
+    WHERE schedule_type = 'full'
+      AND (record_status IS NULL OR record_status = 'Active')
+      AND academic_year IS NOT NULL
+      AND BTRIM(academic_year) <> ''
+    ORDER BY BTRIM(academic_year)
+  `;
+
+  const otherYears = configuredYears
+    .map((row) => row.academic_year)
+    .filter((year) => year !== academicYear);
+
+  if (otherYears.length > 0) {
+    periodValidation = {
+      type: 'ACADEMIC_YEAR_MISMATCH',
+      message: `The selected class belongs to Academic Year ${academicYear}, but timetable periods are configured for ${otherYears.join(', ')}. Please verify the Academic Year configuration.`
+    };
+  } else {
+    periodValidation = {
+      type: 'NO_PERIODS_CONFIGURED',
+      message: `No timetable periods are configured for Academic Year ${academicYear}. Please configure periods first.`
+    };
+  }
+}
 
     // Fetch timetable slots and teacher names together.
     const slotRows = await sql`
@@ -128,6 +163,7 @@ export async function GET(request) {
       class_id: classId,
       section,
       schedule_type: 'full',
+      period_validation: periodValidation,
       periods: periodRows.map((period) => ({
         period_id: period.period_id,
         period_no: period.period_no,
