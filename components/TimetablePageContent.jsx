@@ -939,12 +939,12 @@ row.push(slot.subject_name);
                     onClick={handleExport}
                     className="flex items-center gap-2 rounded-xl bg-white/10 px-4 py-2.5 font-semibold text-white transition hover:bg-white/20"
                   >
-                    <Download size={16} />
+                   <Upload size={16} />
                     Export
                   </button>
 
                   <label className="flex cursor-pointer items-center gap-2 rounded-xl bg-white/10 px-4 py-2.5 font-semibold text-white transition hover:bg-white/20">
-                    <Upload size={16} />
+                   <Download size={16} />
                     Import
                     <input
                       type="file"
@@ -962,7 +962,7 @@ row.push(slot.subject_name);
                     className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-green-500 to-emerald-600 px-5 py-2.5 font-semibold text-white transition hover:shadow-lg disabled:opacity-50"
                   >
                     <Save size={16} />
-                    {saving ? 'Saving…' : 'Save Timetable'}
+                    {saving ? 'Saving…' : 'Save Current Timetable'}
                   </button>
                 </div>
               )}
@@ -983,7 +983,7 @@ row.push(slot.subject_name);
                   value={teacher.teacher_id || teacher.id}
                   style={{ color: '#111827' }}
                 >
-                  {teacher.full_name || teacher.name} ({teacher.teacher_id || teacher.id})
+                 {teacher.full_name || teacher.name}
                 </option>
               ))}
             </select>

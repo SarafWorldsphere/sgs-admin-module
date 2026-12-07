@@ -514,15 +514,7 @@ export default function StudentsPage() {
                 <Pencil size={16} />
               </button>
 
-              <button
-                onClick={() =>
-                  handleDelete(student.admission_no || student.id)
-                }
-                className="p-2 rounded-lg bg-red-500/20 text-red-400 hover:bg-red-500/30 transition"
-                title="Delete"
-              >
-                <Trash2 size={16} />
-              </button>
+             
             </div>
           </td>
         </tr>
