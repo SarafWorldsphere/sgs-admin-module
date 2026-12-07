@@ -373,11 +373,20 @@ export default function TimetableGrid({
                         const isSelected =
                           selectedCells.includes(cellKey);
 
-                        const subtext = slot?.teacher_name
-                          ? slot.teacher_name
-                          : slot?.class_name
-                            ? `${slot.class_name} ${slot.section || ''}`
-                            : slot?.teacher_id;
+                      const assignedTeacher = assignments.find(
+  (item) =>
+    String(item.teacher_id) === String(slot?.teacher_id) &&
+    item.subject_name?.trim().toLowerCase() ===
+      slot?.subject_name?.trim().toLowerCase()
+);
+
+const subtext = slot?.activity_type
+  ? ''
+  : slot?.teacher_name ||
+    assignedTeacher?.teacher_name ||
+    (slot?.class_name
+      ? `${slot.class_name} ${slot.section || ''}`
+      : '');
 
                         return (
                           <td

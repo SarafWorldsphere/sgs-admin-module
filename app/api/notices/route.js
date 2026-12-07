@@ -224,6 +224,7 @@ if (targetDetails !== null) {
     }
 
     const allowedTargets = {
+      all: ['all'],
       student: ['all', 'individual', 'class', 'section', 'selected'],
       teacher: ['all', 'individual', 'subject', 'class_teacher'],
       parent: ['all', 'individual', 'student_parent'],
@@ -252,7 +253,8 @@ if (targetDetails !== null) {
         targetDetails = {};
       }
 
-      // Individual student.
+  
+      // Individual student notification validation.
       if (
         recipient_role === 'student' &&
         target_type === 'individual'
@@ -264,27 +266,36 @@ if (targetDetails !== null) {
           );
         }
 
-        if (!targetDetails.student_id) {
-          const student = await sql`
-            SELECT student_id
-            FROM sgs_student_master
-            WHERE admission_no = ${targetDetails.admission_no}
-              AND is_active = true
-              AND record_status = 'Active'
-            LIMIT 1
-          `;
+        const student = targetDetails.student_id
+          ? await sql`
+              SELECT student_id
+              FROM sgs_student_master
+              WHERE student_id::text = ${String(targetDetails.student_id)}
+                AND record_status = 'Active'
+                AND is_active = true
+              LIMIT 1
+            `
+          : await sql`
+              SELECT student_id
+              FROM sgs_student_master
+              WHERE admission_no = ${targetDetails.admission_no}
+                AND record_status = 'Active'
+                AND is_active = true
+              LIMIT 1
+            `;
 
-          if (!student.length) {
-            return NextResponse.json(
-              { error: 'Selected student was not found or is inactive' },
-              { status: 400 }
-            );
-          }
-
-          targetDetails = {
-            student_id: student[0].student_id,
-          };
+        if (!student.length) {
+          return NextResponse.json(
+            {
+              error: 'Selected student was not found or is inactive',
+            },
+            { status: 400 }
+          );
         }
+
+        targetDetails = {
+          student_id: student[0].student_id,
+        };
       }
 
       // Selected students.
@@ -467,10 +478,7 @@ console.log('BEFORE DB:', {
   isArray: Array.isArray(cleanTargetDetails),
 });
 
-const targetJson =
-  cleanTargetDetails === null
-    ? null
-    : JSON.stringify(cleanTargetDetails);
+const targetJson = cleanTargetDetails;
     if (id) {
       const result = await sql`
         UPDATE sgs_notice_board

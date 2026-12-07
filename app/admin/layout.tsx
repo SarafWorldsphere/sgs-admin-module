@@ -69,7 +69,7 @@ const formattedUserName = userName
           return;
         }
 
-        const response = await fetch('/api/auth/verify-token', {
+        const response = await fetch('/admin/api/auth/verify-token', {
           headers: { Authorization: `Bearer ${token}` },
         });
 
@@ -127,7 +127,7 @@ if (active) {
     },
     {
   id: 'user-access',
-  name: 'Add Admin / HM',
+  name: 'Admin / HM',
   icon: UserPlus,
   path: '/admin/user-access',
   color: 'from-cyan-500 to-blue-500'

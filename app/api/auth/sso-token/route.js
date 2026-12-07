@@ -70,6 +70,7 @@ export async function POST(request) {
         sub: String(user.user_id),
         email: user.email_id,
         login_id: user.login_id,
+        full_name: user.full_name,
         role: 'admin',
         role_id: user.role_id,
         school_id: user.school_id,

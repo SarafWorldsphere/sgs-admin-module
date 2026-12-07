@@ -19,7 +19,7 @@ const OPTION_STYLE = {
   backgroundColor: '#ffffff',
 };
 
-type RecipientRole = 'student' | 'teacher' | 'parent';
+type RecipientRole = 'student' | 'teacher' | 'parent' | 'all';
 
 type TargetType =
   | 'all'
@@ -1042,13 +1042,15 @@ const getTargetLabel = (item: any) => {
                         }
                         className="w-full px-4 py-3 bg-white/10 border border-white/20 rounded-xl text-white"
                       >
+                        <option value="all" style={OPTION_STYLE}>All</option>
                         <option value="student" style={OPTION_STYLE}>Students</option>
                         <option value="teacher" style={OPTION_STYLE}>Teachers</option>
                         <option value="parent" style={OPTION_STYLE}>Parents</option>
                       </select>
                     </div>
 
-                    <div>
+                    {role !== 'all' && (
+  <div>
                       <label className="text-white/70 text-sm block mb-1">
                         Notification To *
                       </label>
@@ -1086,7 +1088,8 @@ const getTargetLabel = (item: any) => {
                           </>
                         )}
                       </select>
-                    </div>
+                      </div>
+)}
 
                     {lookupLoading && (
                       <p className="text-xs text-blue-200">
