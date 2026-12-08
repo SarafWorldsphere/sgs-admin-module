@@ -105,19 +105,20 @@ if (active) {
 
   const menuItems = [
     {
-      id: 'teachers',
-      name: 'Teachers',
-      icon: BookOpen,
-      path: '/admin/teachers',
-      color: 'from-green-500 to-emerald-500'
-    },
-    {
       id: 'students',
       name: 'Students',
       icon: Users,
       path: '/admin/students',
       color: 'from-blue-500 to-cyan-500'
     },
+    {
+      id: 'teachers',
+      name: 'Teachers',
+      icon: BookOpen,
+      path: '/admin/teachers',
+      color: 'from-green-500 to-emerald-500'
+    },
+ 
     {
       id: 'timetable',
       name: 'Timetable',
