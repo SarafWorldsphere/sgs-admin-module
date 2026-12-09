@@ -804,6 +804,7 @@ const TeacherFormPage = ({
       teacher_id: e.target.value.trimStart(),
     }))
   }
+  readOnly={mode === 'edit'}
   placeholder="Enter Teacher ID"
   className="w-full px-3 py-2 bg-white/5 border border-white/20 rounded-lg text-white"
 />
