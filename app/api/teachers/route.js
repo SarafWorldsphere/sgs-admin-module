@@ -67,15 +67,21 @@ function friendlyDbError(error) {
   return 'Something went wrong while saving. Please try again or contact support.';
 }
 
+// ---- Normalize Class Assignments --------------------------------------
+
 function normalizeClassMap(input) {
   if (!Array.isArray(input)) return null;
+
   const rows = [];
+
   for (const entry of input) {
     const classId = toBigintOrNull(entry?.class_id);
     const section = entry?.section ? String(entry.section).trim() : '';
+
     if (classId === null || !section) continue;
 
     const isClassTeacher = !!entry.is_class_teacher;
+
     const subjects = Array.isArray(entry.subjects)
       ? entry.subjects.map((s) => String(s).trim()).filter(Boolean)
       : [];
@@ -89,10 +95,13 @@ function normalizeClassMap(input) {
       });
     } else {
       const seen = new Set();
+
       for (const subj of subjects) {
         const key = `${classId}::${section}::${subj.toLowerCase()}`;
+
         if (seen.has(key)) continue;
         seen.add(key);
+
         rows.push({
           class_id: classId,
           section,
@@ -102,14 +111,26 @@ function normalizeClassMap(input) {
       }
     }
   }
+
   return rows;
 }
 
+// ---- Validate Class Teacher Assignments -------------------------------
 
 async function validateClassTeacherAssignments(tx, teacherId, rows) {
   const classTeacherAssignments = rows.filter(
     (row) => row.is_class_teacher
   );
+
+  // One teacher may be Class Teacher for only one class.
+  // Multiple sections of the same class are allowed.
+  const classTeacherClassIds = new Set(
+    classTeacherAssignments.map((row) => String(row.class_id))
+  );
+
+  if (classTeacherClassIds.size > 1) {
+    throw new Error('CLASS_TEACHER_ONE_CLASS_ONLY');
+  }
 
   const checked = new Set();
 
@@ -138,6 +159,7 @@ async function validateClassTeacherAssignments(tx, teacherId, rows) {
   }
 }
 
+// ---- Replace Teacher Class Map ----------------------------------------
 
 async function replaceTeacherClassMap(tx, teacherId, rows) {
   await tx`
@@ -191,13 +213,19 @@ export async function GET(request) {
     `;
 
     const byTeacher = new Map();
+
     for (const r of mapRows) {
       const tid = String(r.teacher_id);
-      if (!byTeacher.has(tid)) byTeacher.set(tid, new Map());
+
+      if (!byTeacher.has(tid)) {
+        byTeacher.set(tid, new Map());
+      }
+
       const byClassSection = byTeacher.get(tid);
       const cid = String(r.class_id);
       const sec = String(r.section || '');
       const key = `${cid}::${sec}`;
+
       if (!byClassSection.has(key)) {
         byClassSection.set(key, {
           class_id: cid,
@@ -206,9 +234,16 @@ export async function GET(request) {
           is_class_teacher: false,
         });
       }
+
       const entry = byClassSection.get(key);
-      if (r.subject_name) entry.subjects.add(r.subject_name);
-      if (r.is_class_teacher) entry.is_class_teacher = true;
+
+      if (r.subject_name) {
+        entry.subjects.add(r.subject_name);
+      }
+
+      if (r.is_class_teacher) {
+        entry.is_class_teacher = true;
+      }
     }
 
     const normalized = teachers.map((t) => {
@@ -216,6 +251,7 @@ export async function GET(request) {
       const assignments = [];
 
       const grouped = byTeacher.get(tid);
+
       if (grouped && grouped.size > 0) {
         for (const entry of grouped.values()) {
           assignments.push({
@@ -240,7 +276,9 @@ export async function GET(request) {
 
       return {
         ...t,
-        subjects: Array.isArray(t.subjects) ? t.subjects.join(', ') : t.subjects || '',
+        subjects: Array.isArray(t.subjects)
+          ? t.subjects.join(', ')
+          : t.subjects || '',
         assignments,
       };
     });
@@ -259,10 +297,21 @@ export async function GET(request) {
 export async function POST(request) {
   try {
     const body = await request.json();
+
     const {
-      teacher_id, name, subject, qualification, class_id,
-      section_1, section_2, role, is_class_teacher,
-      subjects, contact, email, status,
+      teacher_id,
+      name,
+      subject,
+      qualification,
+      class_id,
+      section_1,
+      section_2,
+      role,
+      is_class_teacher,
+      subjects,
+      contact,
+      email,
+      status,
       class_map,
     } = body;
 
@@ -288,11 +337,16 @@ export async function POST(request) {
     }
 
     const dupeId = await sql`
-      SELECT teacher_id FROM sgs_teacher_master WHERE teacher_id = ${teacher_id}
+      SELECT teacher_id
+      FROM sgs_teacher_master
+      WHERE teacher_id = ${teacher_id}
     `;
+
     if (dupeId.length > 0) {
       return NextResponse.json(
-        { error: `Teacher ID ${teacher_id} already exists. Please use a different ID.` },
+        {
+          error: `Teacher ID ${teacher_id} already exists. Please use a different ID.`,
+        },
         { status: 400 }
       );
     }
@@ -304,15 +358,19 @@ export async function POST(request) {
         WHERE LOWER(email_id) = LOWER(${String(email).trim()})
         LIMIT 1
       `;
+
       if (dupeEmail.length > 0) {
         return NextResponse.json(
-          { error: `This email is already registered to teacher ${dupeEmail[0].teacher_id}${dupeEmail[0].full_name ? ` (${dupeEmail[0].full_name})` : ''}. Please use a different email address.` },
+          {
+            error: `This email is already registered to teacher ${dupeEmail[0].teacher_id}${dupeEmail[0].full_name ? ` (${dupeEmail[0].full_name})` : ''}. Please use a different email address.`,
+          },
           { status: 400 }
         );
       }
     }
 
     const normalizedPhone = normalizePhone(contact);
+
     if (contact && !normalizedPhone) {
       return NextResponse.json(
         { error: 'Please enter a valid 10-digit mobile number' },
@@ -321,11 +379,15 @@ export async function POST(request) {
     }
 
     const classIdValue = toBigintOrNull(class_id);
+
     if (classIdValue !== null) {
       const classCheck = await sql`
-        SELECT class_id FROM sgs_class_master
-        WHERE class_id = ${classIdValue} AND record_status = 'Active'
+        SELECT class_id
+        FROM sgs_class_master
+        WHERE class_id = ${classIdValue}
+          AND record_status = 'Active'
       `;
+
       if (classCheck.length === 0) {
         return NextResponse.json(
           { error: `Class ID ${classIdValue} does not exist` },
@@ -340,29 +402,53 @@ export async function POST(request) {
     const result = await withTransaction(async (tx) => {
       const inserted = await tx`
         INSERT INTO sgs_teacher_master (
-          teacher_id, full_name, subject_name, qualification, class_id,
-          section_1, section_2, role, is_class_teacher,
-          subjects, phone, email_id, is_active, record_status
-        ) VALUES (
-          ${teacher_id}, ${name}, ${subject || null}, ${qualification || null}, ${classIdValue},
-          ${section_1 || null}, ${section_2 || null}, ${role || 'Teacher'}, ${is_class_teacher || false},
-          ${subjectsArray}, ${normalizedPhone}, ${email}, ${status === 'Active'}, 'Active'
-        ) RETURNING *
+          teacher_id,
+          full_name,
+          subject_name,
+          qualification,
+          class_id,
+          section_1,
+          section_2,
+          role,
+          is_class_teacher,
+          subjects,
+          phone,
+          email_id,
+          is_active,
+          record_status
+        )
+        VALUES (
+          ${teacher_id},
+          ${name},
+          ${subject || null},
+          ${qualification || null},
+          ${classIdValue},
+          ${section_1 || null},
+          ${section_2 || null},
+          ${role || 'Teacher'},
+          ${is_class_teacher || false},
+          ${subjectsArray},
+          ${normalizedPhone},
+          ${email},
+          ${status === 'Active'},
+          'Active'
+        )
+        RETURNING *
       `;
 
-    if (mapRows !== null) {
-  await validateClassTeacherAssignments(
-    tx,
-    teacher_id,
-    mapRows
-  );
+      if (mapRows !== null) {
+        await validateClassTeacherAssignments(
+          tx,
+          teacher_id,
+          mapRows
+        );
 
-  await replaceTeacherClassMap(
-    tx,
-    teacher_id,
-    mapRows
-  );
-}
+        await replaceTeacherClassMap(
+          tx,
+          teacher_id,
+          mapRows
+        );
+      }
 
       return inserted[0];
     });
@@ -371,14 +457,22 @@ export async function POST(request) {
       { success: true, teacher: result },
       { status: 201 }
     );
- 
   } catch (error) {
     console.error('Error adding teacher:', error);
+
+    if (error.message === 'CLASS_TEACHER_ONE_CLASS_ONLY') {
+      return NextResponse.json(
+        {
+          error: 'A teacher can be Class Teacher for only one class.',
+        },
+        { status: 400 }
+      );
+    }
 
     if (error.message?.startsWith('CLASS_TEACHER_EXISTS:')) {
       return NextResponse.json(
         {
-          error: 'This class and section already has a Class Teacher assigned.'
+          error: 'This class and section already has a Class Teacher assigned.',
         },
         { status: 409 }
       );
@@ -391,7 +485,6 @@ export async function POST(request) {
   }
 }
 
-
 // ============================================================================
 // PUT /api/teachers
 // ============================================================================
@@ -402,29 +495,51 @@ export async function PUT(request) {
     const { teacher_id, status } = body;
 
     if (!teacher_id) {
-      return NextResponse.json({ error: 'Teacher ID is required' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'Teacher ID is required' },
+        { status: 400 }
+      );
     }
 
     // ---- STATUS-ONLY TOGGLE ----
+
     if (status !== undefined && !body.name) {
       const newStatus = status === 'Active';
+
       const result = await sql`
         UPDATE sgs_teacher_master
         SET is_active = ${newStatus}
         WHERE teacher_id = ${teacher_id}
         RETURNING *
       `;
+
       if (result.length === 0) {
-        return NextResponse.json({ error: 'Teacher not found' }, { status: 404 });
+        return NextResponse.json(
+          { error: 'Teacher not found' },
+          { status: 404 }
+        );
       }
-      return NextResponse.json({ success: true, teacher: result[0] });
+
+      return NextResponse.json({
+        success: true,
+        teacher: result[0],
+      });
     }
 
     // ---- FULL UPDATE ----
+
     const {
-      name, subject, qualification, class_id,
-      section_1, section_2, role, is_class_teacher,
-      subjects, contact, email,
+      name,
+      subject,
+      qualification,
+      class_id,
+      section_1,
+      section_2,
+      role,
+      is_class_teacher,
+      subjects,
+      contact,
+      email,
       class_map,
     } = body;
 
@@ -443,15 +558,19 @@ export async function PUT(request) {
           AND teacher_id != ${teacher_id}
         LIMIT 1
       `;
+
       if (dupeEmail.length > 0) {
         return NextResponse.json(
-          { error: `This email is already registered to teacher ${dupeEmail[0].teacher_id}${dupeEmail[0].full_name ? ` (${dupeEmail[0].full_name})` : ''}. Please use a different email address.` },
+          {
+            error: `This email is already registered to teacher ${dupeEmail[0].teacher_id}${dupeEmail[0].full_name ? ` (${dupeEmail[0].full_name})` : ''}. Please use a different email address.`,
+          },
           { status: 400 }
         );
       }
     }
 
     const normalizedPhone = normalizePhone(contact);
+
     if (contact && !normalizedPhone) {
       return NextResponse.json(
         { error: 'Please enter a valid 10-digit mobile number' },
@@ -460,11 +579,15 @@ export async function PUT(request) {
     }
 
     const classIdValue = toBigintOrNull(class_id);
+
     if (classIdValue !== null) {
       const classCheck = await sql`
-        SELECT class_id FROM sgs_class_master
-        WHERE class_id = ${classIdValue} AND record_status = 'Active'
+        SELECT class_id
+        FROM sgs_class_master
+        WHERE class_id = ${classIdValue}
+          AND record_status = 'Active'
       `;
+
       if (classCheck.length === 0) {
         return NextResponse.json(
           { error: `Class ID ${classIdValue} does not exist` },
@@ -476,9 +599,10 @@ export async function PUT(request) {
     const subjectsArray = toSubjectsArray(subjects);
     const mapRows = normalizeClassMap(class_map);
 
-   const result = await withTransaction(async (tx) => {
+    const result = await withTransaction(async (tx) => {
       const updated = await tx`
-        UPDATE sgs_teacher_master SET
+        UPDATE sgs_teacher_master
+        SET
           full_name = ${name},
           subject_name = ${subject || null},
           qualification = ${qualification || null},
@@ -499,27 +623,27 @@ export async function PUT(request) {
         throw new Error('Teacher not found');
       }
 
-    
-if (mapRows !== null) {
-  await validateClassTeacherAssignments(
-    tx,
-    teacher_id,
-    mapRows
-  );
+      if (mapRows !== null) {
+        await validateClassTeacherAssignments(
+          tx,
+          teacher_id,
+          mapRows
+        );
 
-  await replaceTeacherClassMap(
-    tx,
-    teacher_id,
-    mapRows
-  );
-}
-
+        await replaceTeacherClassMap(
+          tx,
+          teacher_id,
+          mapRows
+        );
+      }
 
       return updated[0];
     });
 
-    return NextResponse.json({ success: true, teacher: result });
-
+    return NextResponse.json({
+      success: true,
+      teacher: result,
+    });
   } catch (error) {
     console.error('Error updating teacher:', error);
 
@@ -530,10 +654,19 @@ if (mapRows !== null) {
       );
     }
 
+    if (error.message === 'CLASS_TEACHER_ONE_CLASS_ONLY') {
+      return NextResponse.json(
+        {
+          error: 'A teacher can be Class Teacher for only one class.',
+        },
+        { status: 400 }
+      );
+    }
+
     if (error.message?.startsWith('CLASS_TEACHER_EXISTS:')) {
       return NextResponse.json(
         {
-          error: 'This class and section already has a Class Teacher assigned.'
+          error: 'This class and section already has a Class Teacher assigned.',
         },
         { status: 409 }
       );
@@ -545,7 +678,6 @@ if (mapRows !== null) {
     );
   }
 }
-
 
 // ============================================================================
 // DELETE /api/teachers
@@ -562,12 +694,18 @@ export async function DELETE(request) {
       WHERE teacher_id = ${id}
       RETURNING *
     `;
+
     if (result.length === 0) {
-      return NextResponse.json({ error: 'Teacher not found' }, { status: 404 });
+      return NextResponse.json(
+        { error: 'Teacher not found' },
+        { status: 404 }
+      );
     }
+
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error('Error deleting teacher:', error);
+
     return NextResponse.json(
       { error: friendlyDbError(error) },
       { status: 500 }

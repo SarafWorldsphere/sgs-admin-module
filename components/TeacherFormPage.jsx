@@ -307,70 +307,50 @@ const TeacherFormPage = ({
             teacher.is_active === true,
         });
 
-        // Group existing section rows by class.
+        // Restore one assignment card for each class + section + subject row.
         const grouped = new Map();
 
         if (Array.isArray(mapRows)) {
           for (const row of mapRows) {
             const classId = String(row.class_id ?? '').trim();
             const section = String(row.section ?? '').trim();
+            const subject = String(row.subject_name ?? '').trim();
+            if (!classId || !section || !subject) continue;
 
-            if (!classId || !section) continue;
-
-            if (!grouped.has(classId)) {
-              grouped.set(classId, {
+            const key = `${classId}::${section}::${subject.toLowerCase()}`;
+            if (!grouped.has(key)) {
+              grouped.set(key, {
                 class_id: classId,
-                sections: [],
-                subjects: [],
-                is_class_teacher: false,
+                sections: [section],
+                subjects: [subject],
+                is_class_teacher: row.is_class_teacher === true,
               });
-            }
-
-            const entry = grouped.get(classId);
-
-            if (!entry.sections.includes(section)) {
-              entry.sections.push(section);
-            }
-
-            if (
-              row.subject_name &&
-              !entry.subjects.includes(row.subject_name)
-            ) {
-              entry.subjects.push(row.subject_name);
-            }
-
-            if (row.is_class_teacher === true) {
-              entry.is_class_teacher = true;
+            } else if (row.is_class_teacher === true) {
+              grouped.get(key).is_class_teacher = true;
             }
           }
         }
 
-        // Legacy fallback.
+        // Legacy fallback for teachers without class-map rows.
         if (grouped.size === 0 && teacher.class_id) {
           const classId = String(teacher.class_id);
-
-          const legacySections = [
-            teacher.section_1,
-            teacher.section_2,
-          ].filter(Boolean);
-
+          const legacySections = [teacher.section_1, teacher.section_2].filter(Boolean);
           const legacySubjects = Array.isArray(teacher.subjects)
             ? teacher.subjects
             : typeof teacher.subjects === 'string'
-              ? teacher.subjects
-                  .split(',')
-                  .map((s) => s.trim())
-                  .filter(Boolean)
-              : [];
+              ? teacher.subjects.split(',').map((s) => s.trim()).filter(Boolean)
+              : teacher.subject ? [teacher.subject] : [];
 
-          if (legacySections.length > 0) {
-            grouped.set(classId, {
-              class_id: classId,
-              sections: [...new Set(legacySections)],
-              subjects: [...new Set(legacySubjects)],
-              is_class_teacher:
-                teacher.is_class_teacher === true,
-            });
+          for (const section of legacySections) {
+            for (const subject of legacySubjects) {
+              const key = `${classId}::${section}::${String(subject).toLowerCase()}`;
+              grouped.set(key, {
+                class_id: classId,
+                sections: [section],
+                subjects: [subject],
+                is_class_teacher: teacher.is_class_teacher === true,
+              });
+            }
           }
         }
 
@@ -496,6 +476,9 @@ const TeacherFormPage = ({
   const updateAssignment = (index, patch) => {
     setAssignments((prev) =>
       prev.map((assignment, i) => {
+        if (patch.is_class_teacher === true && i !== index) {
+          return { ...assignment, is_class_teacher: false };
+        }
         if (i !== index) return assignment;
 
         if (patch.class_id !== undefined) {
@@ -506,6 +489,10 @@ const TeacherFormPage = ({
             subjects: [],
             is_class_teacher: false,
           };
+        }
+
+        if (patch.is_class_teacher === true) {
+          return { ...assignment, is_class_teacher: true };
         }
 
         return {
@@ -527,42 +514,24 @@ const TeacherFormPage = ({
 
   const toggleSection = (index, section) => {
     setAssignments((prev) =>
-      prev.map((assignment, i) => {
-        if (i !== index) return assignment;
-
-        const selected = assignment.sections.includes(section);
-
-        return {
-          ...assignment,
-          sections: selected
-            ? assignment.sections.filter((s) => s !== section)
-            : [...assignment.sections, section],
-        };
-      })
+      prev.map((assignment, i) =>
+        i === index
+          ? { ...assignment, sections: assignment.sections[0] === section ? [] : [section] }
+          : assignment
+      )
     );
+    setOpenDropdown(null);
   };
-
-  // --------------------------------------------------
-  // TOGGLE SUBJECT
-  // --------------------------------------------------
 
   const toggleSubject = (index, subjectName) => {
     setAssignments((prev) =>
-      prev.map((assignment, i) => {
-        if (i !== index) return assignment;
-
-        const selected = assignment.subjects.includes(subjectName);
-
-        return {
-          ...assignment,
-          subjects: selected
-            ? assignment.subjects.filter(
-                (s) => s !== subjectName
-              )
-            : [...assignment.subjects, subjectName],
-        };
-      })
+      prev.map((assignment, i) =>
+        i === index
+          ? { ...assignment, subjects: assignment.subjects[0] === subjectName ? [] : [subjectName] }
+          : assignment
+      )
     );
+    setOpenDropdown(null);
   };
 
   // --------------------------------------------------
@@ -608,48 +577,29 @@ const TeacherFormPage = ({
       newErrors.phone = 'Enter a valid 10-digit mobile number';
     }
 
-    if (
-      formData.qualification &&
-      !isValidName(formData.qualification)
-    ) {
-      newErrors.qualification =
-        'Only letters, spaces, dots, hyphens and apostrophes';
-    }
-
-    // Duplicate class validation.
-    const selectedClassIds = assignments
-      .filter((a) => a.class_id)
-      .map((a) => String(a.class_id));
-
-    if (
-      new Set(selectedClassIds).size !== selectedClassIds.length
-    ) {
-      newErrors.assignments =
-        'A class can only be assigned once. Add its sections to the same class card.';
-    }
+  
 
     const invalidAssignments = assignments.filter(
-      (a) =>
-        !a.class_id ||
-        a.sections.length === 0 ||
-        a.subjects.length === 0
+      (a) => !a.class_id || a.sections.length !== 1 || a.subjects.length !== 1
     );
 
     if (invalidAssignments.length > 0) {
       newErrors.assignments =
-        'Every class assignment needs a class, at least one section and at least one subject.';
+        'Every assignment needs exactly one class, one section and one subject.';
     }
 
-    // Duplicate section validation across class cards.
-    const duplicateSections = assignments.some((a) => {
-      return (
-        new Set(a.sections).size !== a.sections.length
-      );
-    });
+    const assignmentKeys = assignments
+      .filter((a) => a.class_id && a.sections[0] && a.subjects[0])
+      .map((a) => `${a.class_id}::${a.sections[0]}::${a.subjects[0].toLowerCase()}`);
 
-    if (duplicateSections) {
+    if (new Set(assignmentKeys).size !== assignmentKeys.length) {
       newErrors.assignments =
-        'Duplicate sections are not allowed.';
+        'This exact Class + Section + Subject assignment is already added.';
+    }
+
+    if (assignments.filter((a) => a.is_class_teacher).length > 1) {
+      newErrors.assignments =
+        'A teacher can be Class Teacher for only one assignment.';
     }
 
     if (assignments.length > 0 && primaryIndex < 0) {
@@ -705,14 +655,12 @@ const TeacherFormPage = ({
       ];
 
       // Convert class-wise UI into existing section-wise API format.
-      const classMapPayload = assignments.flatMap((assignment) =>
-        assignment.sections.map((section) => ({
-          class_id: parseInt(assignment.class_id, 10),
-          section,
-          subjects: assignment.subjects,
-          is_class_teacher: assignment.is_class_teacher,
-        }))
-      );
+      const classMapPayload = assignments.map((assignment) => ({
+        class_id: parseInt(assignment.class_id, 10),
+        section: assignment.sections[0],
+        subjects: [assignment.subjects[0]],
+        is_class_teacher: assignment.is_class_teacher,
+      }));
 
       const payload = {
         teacher_id: formData.teacher_id,
@@ -847,12 +795,18 @@ const TeacherFormPage = ({
                   Teacher ID *
                 </label>
 
-                <input
-                  type="text"
-                  value={formData.teacher_id}
-                  readOnly
-                  className="w-full px-3 py-2 bg-white/5 border border-white/20 rounded-lg text-white/70 cursor-not-allowed"
-                />
+             <input
+  type="text"
+  value={formData.teacher_id}
+  onChange={(e) =>
+    setFormData((prev) => ({
+      ...prev,
+      teacher_id: e.target.value.trimStart(),
+    }))
+  }
+  placeholder="Enter Teacher ID"
+  className="w-full px-3 py-2 bg-white/5 border border-white/20 rounded-lg text-white"
+/>
 
                 {errors.teacher_id && (
                   <p className="mt-1 text-xs text-red-400">
@@ -1024,11 +978,11 @@ const TeacherFormPage = ({
 
             <div className="mb-5">
               <h2 className="text-lg font-semibold text-white">
-                Assign Classes &amp; Sections
+                Class Assignments
               </h2>
 
               <p className="text-white/60 text-sm mt-1">
-                Add one block per class. Select sections and subjects for that class. Mark one class as primary.
+                Add one assignment per Class, Section and Subject. A teacher can be Class Teacher for only one assignment.
               </p>
             </div>
 
@@ -1061,15 +1015,8 @@ const TeacherFormPage = ({
               {assignments.map((a, idx) => {
                 const isPrimary = primaryIndex === idx;
 
-                const selectedClassIds = assignments
-                  .filter((item, i) => i !== idx && item.class_id)
-                  .map((item) => String(item.class_id));
-
-                const availableForCard = availableClasses.filter(
-                  (cls) =>
-                    !selectedClassIds.includes(
-                      String(cls.class_id)
-                    )
+                const classTeacherTakenByAnother = assignments.some(
+                  (item, i) => i !== idx && item.is_class_teacher
                 );
 
                 const currentSections = sectionsForClass(a.class_id);
@@ -1114,7 +1061,7 @@ const TeacherFormPage = ({
                               Select Class
                             </option>
 
-                            {availableForCard.map((cls) => (
+                            {availableClasses.map((cls) => (
                               <option
                                 key={cls.class_id}
                                 value={cls.class_id}
@@ -1141,44 +1088,24 @@ const TeacherFormPage = ({
 
                       <div className="flex items-center gap-2">
 
-                        {/* Class Teacher checkbox only until selected */}
-
-                 {/* CLASS TEACHER STATUS */}
-
-{a.class_id && a.sections.length > 0 && (
-  a.is_class_teacher ? (
-    <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-xs font-semibold">
-      <Check size={13} />
-      Class Teacher
-
-      <button
-        type="button"
-        title="Remove Class Teacher"
-        onClick={() =>
-          updateAssignment(idx, {
-            is_class_teacher: false,
-          })
-        }
-        className="ml-1 hover:text-white transition"
-      >
-        <X size={14} />
-      </button>
-    </span>
-  ) : (
-    <button
-      type="button"
-      onClick={() =>
-        updateAssignment(idx, {
-          is_class_teacher: true,
-        })
-      }
-      className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white/10 border border-white/20 text-white/80 text-xs font-semibold hover:bg-emerald-500/15 hover:border-emerald-400/40 hover:text-emerald-300 transition"
-    >
-      <GraduationCap size={15} />
-      Set as Class Teacher
-    </button>
-  )
-)}
+                        {a.class_id && a.sections.length === 1 && (
+                          <label className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-semibold ${
+                            a.is_class_teacher
+                              ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300'
+                              : 'bg-white/10 border-white/20 text-white/80'
+                          } ${classTeacherTakenByAnother ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}>
+                            <input
+                              type="checkbox"
+                              checked={!!a.is_class_teacher}
+                              disabled={classTeacherTakenByAnother && !a.is_class_teacher}
+                              onChange={(e) =>
+                                updateAssignment(idx, { is_class_teacher: e.target.checked })
+                              }
+                              className="accent-emerald-500"
+                            />
+                            Is Class Teacher?
+                          </label>
+                        )}
 
                         {!isPrimary && (
                           <button
@@ -1207,11 +1134,11 @@ const TeacherFormPage = ({
                     {a.class_id && (
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4">
 
-                        {/* SECTIONS MULTI SELECT */}
+                        {/* SECTION SELECT */}
 
                         <div>
                           <label className="block text-sm font-semibold text-white/90 mb-2">
-                            Sections *
+                            Section *
                           </label>
 
                           <div className="relative">
@@ -1258,7 +1185,7 @@ const TeacherFormPage = ({
                                   ))
                                 ) : (
                                   <span className="text-white/45 text-sm">
-                                    Select Sections
+                                    Select Section
                                   </span>
                                 )}
 
@@ -1319,11 +1246,11 @@ const TeacherFormPage = ({
                           </div>
                         </div>
 
-                        {/* SUBJECTS MULTI SELECT */}
+                        {/* SUBJECT SELECT */}
 
                         <div>
                           <label className="block text-sm font-semibold text-white/90 mb-2">
-                            Subjects *
+                            Subject *
                             <span className="text-white/40 font-normal ml-2">
                               ({classLabel(a.class_id)})
                             </span>
@@ -1373,7 +1300,7 @@ const TeacherFormPage = ({
                                   ))
                                 ) : (
                                   <span className="text-white/45 text-sm">
-                                    Select Subjects
+                                    Select Subject
                                   </span>
                                 )}
 
