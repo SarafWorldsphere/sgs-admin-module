@@ -322,12 +322,7 @@ export async function POST(request) {
       );
     }
 
-    if (!teacher_id.match(/^[TH]/)) {
-      return NextResponse.json(
-        { error: 'Teacher ID must start with T or H' },
-        { status: 400 }
-      );
-    }
+
 
     if (!isGmailEmail(email)) {
       return NextResponse.json(

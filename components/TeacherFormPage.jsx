@@ -794,8 +794,7 @@ const TeacherFormPage = ({
                 <label className="block text-sm font-medium text-white/80 mb-1">
                   Teacher ID *
                 </label>
-
-             <input
+<input
   type="text"
   value={formData.teacher_id}
   onChange={(e) =>
@@ -804,6 +803,7 @@ const TeacherFormPage = ({
       teacher_id: e.target.value.trimStart(),
     }))
   }
+  readOnly={mode === 'edit'}
   placeholder="Enter Teacher ID"
   className="w-full px-3 py-2 bg-white/5 border border-white/20 rounded-lg text-white"
 />
