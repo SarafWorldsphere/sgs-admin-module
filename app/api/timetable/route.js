@@ -357,7 +357,10 @@ export async function PUT(request) {
             AND t.teacher_id = ${slot.teacher_id}
             AND t.day_of_week = ${slot.day_of_week}
             AND t.period_no = ${slot.period_no}
-            AND t.class_id <> ${classId}
+           AND NOT (
+  t.class_id = ${classId}
+  AND t.section = ${section}
+)
             AND (t.record_status IS NULL OR t.record_status = 'Active')
           LIMIT 1
         `;
