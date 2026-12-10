@@ -2,6 +2,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { X, Trash2 } from 'lucide-react';
 
 
 
