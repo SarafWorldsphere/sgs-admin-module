@@ -2,13 +2,9 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { BookOpen, Users, X, Trash2 } from 'lucide-react';
 
-const ACTIVITIES = [
-  { label: 'Games', value: 'GAMES', type: 'games' },
-  { label: 'Library', value: 'LIBRARY', type: 'library' },
-  { label: 'Lab', value: 'LAB', type: 'lab' },
-];
+
+
 
 export default function TimetableCellPicker({
   isOpen,
@@ -17,10 +13,10 @@ export default function TimetableCellPicker({
   onSave,
   onCancel,
 }) {
-  const [selectionType, setSelectionType] = useState('subject');
+  
   const [subject, setSubject] = useState('');
   const [teacherId, setTeacherId] = useState('');
-  const [activity, setActivity] = useState('');
+
 
   const uniqueSubjects = useMemo(() => {
     return [
@@ -42,31 +38,14 @@ export default function TimetableCellPicker({
         String(item.record_status || 'Active').toLowerCase() === 'active'
     );
   }, [assignments, subject]);
+useEffect(() => {
+  if (!isOpen || !cell) return;
 
-  useEffect(() => {
-    if (!isOpen || !cell) return;
+  const current = cell.current;
 
-    const current = cell.current;
-
-    if (current?.activity_type) {
-      setSelectionType('activity');
-      setActivity(
-        current.subject_name?.toUpperCase() || 'GAMES'
-      );
-      setSubject('');
-      setTeacherId('');
-    } else if (current?.subject_name) {
-      setSelectionType('subject');
-      setSubject(current.subject_name);
-      setTeacherId(current.teacher_id || '');
-      setActivity('');
-    } else {
-      setSelectionType('subject');
-      setSubject('');
-      setTeacherId('');
-      setActivity('');
-    }
-  }, [isOpen, cell]);
+  setSubject(current?.activity_type ? '' : current?.subject_name || '');
+  setTeacherId(current?.activity_type ? '' : current?.teacher_id || '');
+}, [isOpen, cell]);
 
   useEffect(() => {
     if (!teacherId) return;
@@ -82,30 +61,11 @@ export default function TimetableCellPicker({
 
   if (!isOpen || !cell) return null;
 
-  const selectedActivity = ACTIVITIES.find(
-    (item) => item.value === activity
-  );
-
-  const canSave =
-    selectionType === 'subject'
-      ? Boolean(subject && teacherId)
-      : Boolean(selectedActivity);
-
-  const handleSave = () => {
-    if (!canSave) return;
-
-    if (selectionType === 'subject') {
-      onSave(subject, teacherId, null);
-      return;
-    }
-
-    onSave(
-      selectedActivity.value,
-      'ACTIVITY',
-      selectedActivity.type
-    );
-  };
-
+const canSave = Boolean(subject && teacherId);
+ const handleSave = () => {
+  if (!canSave) return;
+  onSave(subject, teacherId, null);
+};
   const handleRemove = () => {
     onSave('', '', null);
   };
@@ -139,42 +99,9 @@ export default function TimetableCellPicker({
         </div>
 
         <div className="p-5 space-y-5">
-          <div className="grid grid-cols-2 gap-2 p-1 bg-white/5 rounded-xl">
-            <button
-              type="button"
-              onClick={() => {
-                setSelectionType('subject');
-                setActivity('');
-              }}
-              className={`flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-semibold transition ${
-                selectionType === 'subject'
-                  ? 'bg-blue-600 text-white'
-                  : 'text-white/60 hover:text-white'
-              }`}
-            >
-              <BookOpen size={15} />
-              Subject
-            </button>
+       
 
-            <button
-              type="button"
-              onClick={() => {
-                setSelectionType('activity');
-                setSubject('');
-                setTeacherId('');
-              }}
-              className={`flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-semibold transition ${
-                selectionType === 'activity'
-                  ? 'bg-purple-600 text-white'
-                  : 'text-white/60 hover:text-white'
-              }`}
-            >
-              <Users size={15} />
-              Activity
-            </button>
-          </div>
-
-          {selectionType === 'subject' ? (
+          <div>
             <div className="space-y-4">
               <div>
                 <label className="block text-sm text-white/70 mb-2">
@@ -250,39 +177,7 @@ export default function TimetableCellPicker({
                 )}
               </div>
             </div>
-          ) : (
-            <div>
-              <label className="block text-sm text-white/70 mb-2">
-                Select Activity
-              </label>
-
-              <select
-                value={activity}
-                onChange={(event) =>
-                  setActivity(event.target.value)
-                }
-                className="w-full px-3 py-3 bg-white/10 border border-white/20 rounded-xl text-white text-sm focus:outline-none focus:border-purple-400"
-              >
-                <option value="" className="text-gray-900">
-                  Choose Activity
-                </option>
-
-                {ACTIVITIES.map((item) => (
-                  <option
-                    key={item.value}
-                    value={item.value}
-                    className="text-gray-900"
-                  >
-                    {item.label}
-                  </option>
-                ))}
-              </select>
-
-              <p className="text-xs text-white/40 mt-2">
-                Activities are saved using the system's ACTIVITY assignment value.
-              </p>
-            </div>
-          )}
+           </div>
         </div>
 
         <div className="flex items-center justify-between gap-2 px-5 py-4 border-t border-white/10">
