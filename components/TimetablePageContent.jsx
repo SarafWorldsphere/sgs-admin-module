@@ -530,8 +530,10 @@ row.push(slot.subject_name);
 
   seenSlots.add(slotKey);
 
-  const activity = ['GAMES', 'LIBRARY', 'LAB'].find(
-            (name) => normalize(name) === normalize(subjectName)
+          const normalizedSubject = normalize(subjectName).toUpperCase();
+
+          const activity = ['GAMES', 'LIBRARY', 'LAB'].find(
+            (name) => normalize(name).toUpperCase() === normalizedSubject
           );
 
           const baseItem = {
@@ -544,23 +546,9 @@ row.push(slot.subject_name);
             subjectName,
           };
 
-          if (activity) {
-            preview.push({
-              ...baseItem,
-              subjectName: activity,
-              teacherId: 'ACTIVITY',
-              teacherName: 'Not required',
-              activityType: activity.toLowerCase(),
-              teacherOptions: [],
-              mappingStatus: 'activity',
-              error: '',
-            });
-            continue;
-          }
-
           const subjectMappings = assignments.filter((item) => {
             const sameSubject =
-              normalize(item.subject_name) === normalize(subjectName);
+              normalize(item.subject_name).toUpperCase() === normalizedSubject;
 
             const sameClass =
               item.class_id == null ||
@@ -573,7 +561,21 @@ row.push(slot.subject_name);
 
             return sameSubject && sameClass && sameSection;
           });
-
+if (activity === 'LAB' ||
+              (['GAMES', 'LIBRARY'].includes(normalizedSubject) &&
+               subjectMappings.length === 0)) {
+            preview.push({
+              ...baseItem,
+              subjectName: activity,
+              teacherId: 'ACTIVITY',
+              teacherName: 'Not required',
+              activityType: normalizedSubject.toLowerCase(),
+              teacherOptions: [],
+              mappingStatus: 'activity',
+              error: '',
+            });
+            continue;
+          }
           if (subjectMappings.length === 1) {
             const assignment = subjectMappings[0];
 
@@ -962,7 +964,7 @@ row.push(slot.subject_name);
                     className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-green-500 to-emerald-600 px-5 py-2.5 font-semibold text-white transition hover:shadow-lg disabled:opacity-50"
                   >
                     <Save size={16} />
-                    {saving ? 'Saving…' : 'Save Current Timetable'}
+                    {saving ? 'Savingâ€¦' : 'Save Current Timetable'}
                   </button>
                 </div>
               )}
@@ -1003,7 +1005,7 @@ row.push(slot.subject_name);
         ) : loading ? (
           <div className="flex items-center justify-center gap-3 rounded-2xl border border-white/10 bg-white/5 p-12 text-center text-white/50">
             <RefreshCw className="animate-spin" size={20} />
-            Loading timetable…
+            Loading timetableâ€¦
           </div>
       ) : timetable?.period_validation ? (
   <div className="rounded-xl border border-amber-400/30 bg-amber-500/10 p-6 text-center">
@@ -1059,7 +1061,7 @@ row.push(slot.subject_name);
             className="rounded-lg px-3 py-1 text-2xl text-slate-400 hover:bg-white/10 hover:text-white"
             aria-label="Close preview"
           >
-            ×
+            Ã—
           </button>
         </div>
 
@@ -1132,11 +1134,11 @@ row.push(slot.subject_name);
                     </div>
                     <div className="col-span-6 flex items-center justify-center gap-2 p-3 text-xs font-semibold tracking-wide text-slate-400">
                       {periodLabel.toLowerCase().includes('lunch')
-                        ? '🍽️ LUNCH BREAK'
-                        : '☕ BREAK / NON-TEACHING'}
+                        ? 'ðŸ½ï¸ LUNCH BREAK'
+                        : 'â˜• BREAK / NON-TEACHING'}
                       <span className="font-normal">
                         {period.start_time && period.end_time
-                          ? `${period.start_time} – ${period.end_time}`
+                          ? `${period.start_time} â€“ ${period.end_time}`
                           : ''}
                       </span>
                     </div>
@@ -1152,7 +1154,7 @@ row.push(slot.subject_name);
                   <div className="border-r border-slate-700 bg-slate-800/60 p-3">
                     <p className="text-sm font-semibold text-white">{periodLabel}</p>
                     <p className="mt-1 text-[11px] text-slate-400">
-                      {period.start_time || ''} {period.end_time ? `– ${period.end_time}` : ''}
+                      {period.start_time || ''} {period.end_time ? `â€“ ${period.end_time}` : ''}
                     </p>
                   </div>
 
@@ -1174,7 +1176,7 @@ row.push(slot.subject_name);
                       >
                         {!item ? (
                           <div className="flex h-full min-h-[90px] items-center justify-center text-xs text-slate-600">
-                            —
+                            â€”
                           </div>
                         ) : (
                           <div className="h-full rounded-lg border border-white/10 bg-white/5 p-2">
