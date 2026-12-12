@@ -11,7 +11,8 @@ import {
   X,
   LogOut,
   Calendar,
-  ClipboardList
+  ClipboardList,
+  UserCog
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -97,6 +98,13 @@ export default function AdminLayoutClient({
   const menuItems = [
     { id: 'students', name: 'Students', icon: Users, path: '/admin/students', color: 'from-blue-500 to-cyan-500' },
     { id: 'teachers', name: 'Teachers', icon: BookOpen, path: '/admin/teachers', color: 'from-green-500 to-emerald-500' },
+    {
+  id: 'user-access',
+  name: 'Admin / HM',
+  icon: UserCog,
+  path: '/admin/user-access',
+  color: 'from-cyan-500 to-blue-500'
+},
     { id: 'timetable', name: 'Timetable', icon: Calendar, path: '/admin/timetable', color: 'from-orange-500 to-red-500' },
     { id: 'academic-setup', name: 'Academic Setup', icon: Calendar, path: '/admin/academic-setup', color: 'from-orange-500 to-amber-500' },
     { id: 'syllabus-plan', name: 'Syllabus Plan', icon: ClipboardList, path: '/admin/syllabus-plan', color: 'from-indigo-500 to-blue-500' },

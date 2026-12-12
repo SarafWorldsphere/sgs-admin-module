@@ -414,26 +414,16 @@ export default function StudentsPage() {
                   <th className="px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Name</th>
                   <th className="px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Class</th>
                   <th className="px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Section</th>
-                  <th className="hidden md:table-cell px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Roll No</th>
-                  <th className="hidden lg:table-cell px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Parent 1 Name</th>
-                  <th className="hidden lg:table-cell px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Parent 1 Phone</th>
-                  <th className="hidden xl:table-cell px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Parent 1 Email</th>
-                  <th className="hidden xl:table-cell px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Parent 2 Name</th>
-                  <th className="hidden xl:table-cell px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Parent 2 Phone</th>
-                  <th className="hidden 2xl:table-cell px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Parent 2 Email</th>
-                  <th className="hidden 2xl:table-cell px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Guardian Name</th>
-                  <th className="hidden 2xl:table-cell px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Guardian Phone</th>
-                  <th className="hidden 2xl:table-cell px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Guardian Email</th>
                   <th className="px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Status</th>
                   <th className="px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5">
                 {loading ? (
-                  <tr><td colSpan={16} className="text-center py-8 text-white/60">Loading...</td></tr>
+                  <tr><td colSpan={6} className="text-center py-8 text-white/60">Loading...</td></tr>
                 ) : filteredStudents.length === 0 ? (
                   <tr>
-                    <td colSpan={16} className="text-center py-8 text-white/60">
+                    <td colSpan={6} className="text-center py-8 text-white/60">
                       {searchTerm ? 'No students match your search' : 'No students found'}
                     </td>
                   </tr>
@@ -448,16 +438,6 @@ export default function StudentsPage() {
                           : (student.class ? formatClassName(student.class) : '-')}
                       </td>
                       <td className="px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm">{student.section || '-'}</td>
-                      <td className="hidden md:table-cell px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm">{student.roll_no || '-'}</td>
-                      <td className="hidden lg:table-cell px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm">{student.parent1_name || '-'}</td>
-                      <td className="hidden lg:table-cell px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm whitespace-nowrap">{student.parent1_phone || '-'}</td>
-                      <td className="hidden xl:table-cell px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm">{student.parent1_email || '-'}</td>
-                      <td className="hidden xl:table-cell px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm">{student.parent2_name || '-'}</td>
-                      <td className="hidden xl:table-cell px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm whitespace-nowrap">{student.parent2_phone || '-'}</td>
-                      <td className="hidden 2xl:table-cell px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm">{student.parent2_email || '-'}</td>
-                      <td className="hidden 2xl:table-cell px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm">{student.guardian_name || '-'}</td>
-                      <td className="hidden 2xl:table-cell px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm whitespace-nowrap">{student.guardian_phone || '-'}</td>
-                      <td className="hidden 2xl:table-cell px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm">{student.guardian_email || '-'}</td>
                       <td className="px-3 sm:px-4 py-3">
                         <button
                           onClick={() => handleToggleStatus(student)}
@@ -486,13 +466,6 @@ export default function StudentsPage() {
                             title="Modify"
                           >
                             <Pencil size={16} />
-                          </button>
-                          <button
-                            onClick={() => handleDelete(student.admission_no || student.id)}
-                            className="p-1.5 rounded-lg bg-red-500/20 text-red-400 hover:bg-red-500/30 transition"
-                            title="Delete"
-                          >
-                            <Trash2 size={16} />
                           </button>
                         </div>
                       </td>

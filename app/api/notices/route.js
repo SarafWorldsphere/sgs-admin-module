@@ -6,21 +6,44 @@ import { verifyAdminToken } from '../../../lib/auth-verify'; // ✅ Import helpe
 // GET — return BOTH Active + Inactive (so the toggle is possible)
 // ============================================================================
 
+
 export async function GET(request) {
   const auth = verifyAdminToken(request);
-  if (!auth.valid) return NextResponse.json({ error: auth.error }, { status: 401 });
+
+  if (!auth.valid) {
+    return NextResponse.json(
+      { error: auth.error },
+      { status: 401 }
+    );
+  }
 
   try {
-        const notices = await sql`
-         SELECT * FROM notice_board 
-         ORDER BY created_datetime DESC
-        `;
+    const notices = await sql`
+      SELECT
+        notice_id AS id,
+        notice_title AS title,
+        notice_text AS message,
+        notice_date AS date,
+        applicable_class,
+        record_status AS status,
+        created_datetime
+      FROM notice_board
+      WHERE record_status IN ('Active', 'Inactive')
+      ORDER BY created_datetime DESC
+    `;
+
     return NextResponse.json(notices);
+
   } catch (error) {
-    console.error('🔥 Error fetching notices:', error.message);
-    return NextResponse.json([], { status: 200 });
+    console.error('Error fetching notices:', error);
+
+    return NextResponse.json(
+      { error: 'Failed to fetch notices' },
+      { status: 500 }
+    );
   }
 }
+
 // ============================================================================
 // POST — insert new OR update existing (id present)
 // ============================================================================
