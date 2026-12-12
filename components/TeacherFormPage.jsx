@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import { useState, useEffect, useCallback } from 'react';
 import { ArrowLeft, Plus, X, Check } from 'lucide-react';
@@ -35,7 +35,7 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
   const [sectionsByClass, setSectionsByClass] = useState({});
   // Subjects per class. allSubjects stays as the fallback for a row whose
   // class has not been chosen yet, and for a class whose own list fails to
-  // load — an empty picker would be worse than a wide one.
+  // load â€” an empty picker would be worse than a wide one.
   const [subjectsByClass, setSubjectsByClass] = useState({});
 
   const [errors, setErrors] = useState({});
@@ -63,7 +63,7 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
   }, [sectionsByClass]);
 
   /**
-   * Subjects for one class, cached — the same shape as fetchSections above.
+   * Subjects for one class, cached â€” the same shape as fetchSections above.
    *
    * The list was fetched once, school-wide, and offered for every class. So a
    * teacher could be given "Composite Sanskrit" in a class whose
@@ -161,7 +161,7 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
           for (const r of mapRows) {
             // Withdrawn assignments are history, not current state. They were
             // shown pre-selected, which was merely wrong while the form's
-            // class_map was discarded on save — now that it is written, a save
+            // class_map was discarded on save â€” now that it is written, a save
             // would quietly reinstate an assignment someone had removed.
             if (r.is_active === false) continue;
             const cid = String(r.class_id ?? '').trim();
@@ -170,7 +170,7 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
             const key = `${cid}::${sec}`;
             if (!grouped.has(key)) {
               grouped.set(key, {
-                class_id: cid,               // keep as string — matches <option value>
+                class_id: cid,               // keep as string â€” matches <option value>
                 section: sec,
                 subjects: [],
                 is_class_teacher: false,
@@ -184,7 +184,7 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
 
         let assignmentList = Array.from(grouped.values());
 
-        // No map rows yet — seed from teacher_master.class_id + section_1
+        // No map rows yet â€” seed from teacher_master.class_id + section_1
         if (assignmentList.length === 0 && teacher.class_id) {
           const cid = String(teacher.class_id);
           const sec = String(teacher.section_1 || '').trim();
@@ -293,10 +293,6 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
 
     if (formData.phone && formData.phone.trim() !== '' && !isValidPhone(formData.phone))
       e.phone = 'Enter a valid 10-digit mobile number';
-
-    if (formData.qualification && !isValidName(formData.qualification))
-      e.qualification = 'Only letters, spaces, dots, hyphens and apostrophes';
-
     const invalidAssignments = assignments.filter((a) => !a.class_id || !a.section);
     if (assignments.length > 0 && invalidAssignments.length > 0) {
       e.assignments = 'Every class assignment needs a class and a section.';
@@ -315,7 +311,7 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
    *
    * The save replaces: a class-subject pair that was loaded and is no longer
    * selected is deactivated. That is correct for unticking a subject, but it
-   * makes editing the wrong block quietly destructive — a teacher's five
+   * makes editing the wrong block quietly destructive â€” a teacher's five
    * assignments on another class were removed that way, by someone who meant
    * to add a class and changed an existing one instead.
    *
@@ -358,11 +354,11 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
         const total = Array.from(lost.values()).reduce((n, list) => n + list.length, 0);
         const detail = Array.from(lost.entries())
           .map(([cls, subs]) => `${cls}: ${subs.join(', ')}`)
-          .join(' · ');
+          .join(' Â· ');
         setConfirmState({
           isOpen: true,
           message:
-            `Saving will remove ${total} assignment${total === 1 ? '' : 's'} — ${detail}. `
+            `Saving will remove ${total} assignment${total === 1 ? '' : 's'} â€” ${detail}. `
             + 'The teacher will no longer be able to take those subjects, and their '
             + 'timetable slots for them will stop saving. Continue?',
         });
@@ -372,7 +368,7 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
 
     setSaving(true);
     try {
-      // Primary class → goes into teacher_master.class_id + section_1
+      // Primary class â†’ goes into teacher_master.class_id + section_1
       const primary = primaryIndex >= 0 ? assignments[primaryIndex] : null;
       const classIdValue = primary?.class_id ? parseInt(primary.class_id, 10) : null;
       const section1Value = primary?.section || '';
@@ -382,12 +378,12 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
         .map((a) => a.section);
       const section2Value = otherSectionsOfPrimary[0] || '';
 
-      // All subjects across all assignments → subjects array on teacher_master
+      // All subjects across all assignments â†’ subjects array on teacher_master
       const allSelectedSubjects = Array.from(
         new Set(assignments.flatMap((a) => a.subjects))
       );
 
-      // class_map → array for the API
+      // class_map â†’ array for the API
       const classMapPayload = assignments.map((a) => ({
         class_id: parseInt(a.class_id, 10),
         section: a.section,
@@ -452,7 +448,7 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
   if (loading) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 flex items-center justify-center">
-        <div className="text-white/70">Loading teacher…</div>
+        <div className="text-white/70">Loading teacherâ€¦</div>
       </div>
     );
   }
@@ -548,9 +544,8 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
                   value={formData.qualification}
                   onChange={(e) => setFormData({ ...formData, qualification: e.target.value })}
                   placeholder="e.g., M.Sc, B.Ed"
-                  className={`w-full px-3 py-2 bg-white/10 border ${errors.qualification ? 'border-red-500' : 'border-white/20'} rounded-lg text-white placeholder-white/40 focus:outline-none focus:border-blue-500`}
+                  className="w-full px-3 py-2 bg-white/10 border border-white/20 rounded-lg text-white placeholder-white/40 focus:outline-none focus:border-blue-500"
                 />
-                {errors.qualification && <p className="mt-1 text-xs text-red-400">{errors.qualification}</p>}
               </div>
 
               <div>
@@ -633,7 +628,7 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
                           </button>
                           <span className="text-white/60 text-xs">
                             {a.class_id && a.section
-                              ? `${classLabel(a.class_id)} • Section ${a.section}`
+                              ? `${classLabel(a.class_id)} â€¢ Section ${a.section}`
                               : 'New assignment'}
                           </span>
                         </div>
@@ -769,7 +764,7 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
               disabled={saving}
               className="px-6 py-3 bg-blue-600 text-white rounded-xl font-semibold hover:shadow-lg transition disabled:opacity-50"
             >
-              {saving ? 'Saving…' : (mode === 'add' ? 'Save Teacher' : 'Update Teacher')}
+              {saving ? 'Savingâ€¦' : (mode === 'add' ? 'Save Teacher' : 'Update Teacher')}
             </button>
           </div>
         </div>
