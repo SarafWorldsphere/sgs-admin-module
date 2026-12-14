@@ -358,7 +358,7 @@ parent: [
     setValidationError('');
     if (type === 'add') {
       resetForm();
-    } else if (type === 'modify' && item) {
+    } else if ((type === 'modify' || type === 'view') && item) {
       setSelectedItem(item);
       setFormData({
         title: item.title || '',
@@ -557,9 +557,11 @@ parent: [
             >
               <div className="flex justify-between mb-4 sm:mb-6">
                 <h2 className="text-xl sm:text-2xl font-bold text-white">
-                  {modalType === 'add'
-                    ? `Add New ${modalFor === 'notice' ? 'Notice' : 'Event'}`
-                    : `Modify ${modalFor === 'notice' ? 'Notice' : 'Event'}`}
+                  {modalType === 'view'
+                    ? 'Notification Details'
+                    : modalType === 'add'
+                      ? `Add New ${modalFor === 'notice' ? 'Notice' : 'Event'}`
+                      : `Modify ${modalFor === 'notice' ? 'Notice' : 'Event'}`}
                 </h2>
                 <button
                   onClick={() => { setIsModalOpen(false); resetForm(); }}
@@ -569,6 +571,50 @@ parent: [
                 </button>
               </div>
 
+              {modalType === 'view' ? (
+                <div className="space-y-5">
+                  <div>
+                    <h3 className="text-2xl font-bold text-white mb-2">
+                      {formData.title || '-'}
+                    </h3>
+                    <div className="flex flex-wrap items-center gap-4 text-sm text-white/60">
+                      <span className="flex items-center gap-2">
+                        <Calendar size={15} />
+                        {formatDate(formData.date)}
+                      </span>
+                      <span className="flex items-center gap-2">
+                        <Bell size={15} />
+                        {modalFor === 'event'
+                          ? (formData.applicable_class === 'all'
+                              ? 'All Classes'
+                              : `Class ${formData.applicable_class}`)
+                          : (formData.target_type === 'all'
+                              ? 'All Classes'
+                              : `${formData.recipient_role} - ${formData.target_type}`)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-white/10 bg-white/5 p-5">
+                    <p className="text-white/90 text-base leading-relaxed whitespace-pre-wrap break-words">
+                      {formData.message || '-'}
+                    </p>
+                  </div>
+
+                  <div className="text-sm text-white/60">
+                    Status: <span className="text-white">{selectedItem?.status || 'Active'}</span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsModalOpen(false)}
+                    className="w-full py-3 bg-white/10 text-white rounded-xl font-semibold hover:bg-white/20 transition"
+                  >
+                    Close
+                  </button>
+                </div>
+              ) : (
+                <>
               {validationError && (
                 <div className="bg-red-500/20 border border-red-500/50 rounded-xl p-3 text-red-400 text-sm text-center mb-4">
                   {validationError}
@@ -742,6 +788,8 @@ parent: [
                   Cancel
                 </button>
               </div>
+                </>
+              )}
             </motion.div>
           </motion.div>
         )}
@@ -768,6 +816,7 @@ parent: [
     </div>
   );
 }
+
 
 
 
