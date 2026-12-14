@@ -210,17 +210,15 @@ export default function TeachersPage() {
                   <th className="px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Name</th>
                   <th className="hidden md:table-cell px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Subject</th>
                   <th className="px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Role</th>
-                  <th className="hidden lg:table-cell px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Phone</th>
-                  <th className="hidden xl:table-cell px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Email</th>
                   <th className="px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Status</th>
                   <th className="px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5">
                 {loading ? (
-                  <tr><td colSpan={8} className="text-center py-8 text-white/60">Loading...</td></tr>
+                  <tr><td colSpan={6} className="text-center py-8 text-white/60">Loading...</td></tr>
                 ) : filteredTeachers.length === 0 ? (
-                  <tr><td colSpan={8} className="text-center py-8 text-white/60">{searchTerm ? 'No teachers match your search' : 'No teachers found'}</td></tr>
+                  <tr><td colSpan={6} className="text-center py-8 text-white/60">{searchTerm ? 'No teachers match your search' : 'No teachers found'}</td></tr>
                 ) : (
                   filteredTeachers.map((teacher, idx) => {
                     const isActive = teacher.is_active === true;
@@ -230,8 +228,6 @@ export default function TeachersPage() {
                       <td className="px-3 sm:px-4 py-3 text-white text-xs sm:text-sm font-medium">{teacher.name || teacher.full_name || '-'}</td>
                       <td className="hidden md:table-cell px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm">{teacher.subject_name || '-'}</td>
                       <td className="px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm">{teacher.role || 'Teacher'}</td>
-                      <td className="hidden lg:table-cell px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm whitespace-nowrap">{teacher.contact || teacher.phone || '-'}</td>
-                      <td className="hidden xl:table-cell px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm">{teacher.email || teacher.email_id || '-'}</td>
                       <td className="px-3 sm:px-4 py-3">
                         <button
                           onClick={() => handleToggleStatus(teacher)}
@@ -259,13 +255,6 @@ export default function TeachersPage() {
                             title="Modify"
                           >
                             <Pencil size={16} />
-                          </button>
-                          <button
-                            onClick={() => handleDelete(teacher.teacher_id)}
-                            className="p-1.5 rounded-lg bg-red-500/20 text-red-400 hover:bg-red-500/30 transition"
-                            title="Delete"
-                          >
-                            <Trash2 size={16} />
                           </button>
                         </div>
                       </td>

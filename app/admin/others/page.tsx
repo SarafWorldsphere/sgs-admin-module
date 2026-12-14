@@ -45,21 +45,34 @@ export default function OthersPage() {
     fetchEvents();
   }, []);
 
-  const fetchNotifications = async () => {
-    try {
-      const response = await fetch(`${API_BASE_URL}/notices`);
-      if (!response.ok) {
-        console.error('Notices API returned:', response.status);
-        setNotifications([]);
-        return;
-      }
-      const data = await response.json();
-      setNotifications(Array.isArray(data) ? data : []);
-    } catch (error) {
-      console.error('Error fetching notices:', error);
+
+const fetchNotifications = async () => {
+  try {
+    setLoading(true);
+
+    const response = await fetch(`${API_BASE_URL}/notices`);
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      console.error('Notices API Error:', data);
+      showAlert(data.error || 'Failed to fetch notifications');
       setNotifications([]);
+      return;
     }
-  };
+
+    console.log('Notifications API Response:', data);
+
+    setNotifications(Array.isArray(data) ? data : []);
+
+  } catch (error) {
+    console.error('Error fetching notices:', error);
+    setNotifications([]);
+  } finally {
+    setLoading(false);
+  }
+};
+
 
   const fetchEvents = async () => {
     try {
