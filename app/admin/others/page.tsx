@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import {
   Bell, Calendar, Plus, Search, Edit2, Trash2,
-  X, Megaphone, CalendarPlus
+  X, Megaphone, CalendarPlus, Eye
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import ConfirmModal from '../../../components/ConfirmModal';
@@ -162,9 +162,22 @@ export default function OthersPage() {
 
   const getTargetOptions = (role: string): { value: string; label: string }[] => ({
     all: [{ value: 'all', label: 'All' }],
-    student: [{ value: 'all', label: 'All Students' }, { value: 'individual', label: 'Individual Student' }, { value: 'class', label: 'Class' }, { value: 'section', label: 'Section' }, { value: 'selected', label: 'Selected Students' }],
-    teacher: [{ value: 'all', label: 'All Teachers' }, { value: 'individual', label: 'Individual Teacher' }, { value: 'subject', label: 'Subject Teachers' }, { value: 'class_teacher', label: 'Class Teachers' }],
-    parent: [{ value: 'all', label: 'All Parents' }, { value: 'individual', label: 'Individual Parent' }, { value: 'student_parent', label: "Particular Student's Parents" }],
+   student: [
+  { value: 'all', label: 'All Students' },
+  { value: 'class', label: 'Class Wise' },
+  { value: 'section', label: 'Section Wise' },
+  { value: 'selected', label: 'Selected Students' }
+],
+teacher: [
+  { value: 'all', label: 'All Teachers' },
+  { value: 'individual', label: 'Individual Teacher' },
+  { value: 'subject', label: 'Subject Teachers' },
+  { value: 'class_teacher', label: 'Class Teachers' }
+],
+parent: [
+  { value: 'all', label: 'All Parents' },
+  { value: 'student_parent', label: "Particular Student's Parents" }
+],
   } as Record<string, { value: string; label: string }[]>)[role] || [{ value: 'all', label: 'All' }];
 
   const formatDate = (dateStr?: string) => {
@@ -197,14 +210,14 @@ export default function OthersPage() {
     }
     if (modalFor === 'notice') {
       const d = formData.target_details || {};
-      if (formData.recipient_role === 'student' && ['individual'].includes(formData.target_type) && !d.student_id) { setValidationError('Please select a student'); return false; }
+
       if (formData.recipient_role === 'student' && ['class', 'section', 'selected'].includes(formData.target_type) && !d.class_id) { setValidationError('Please select a class'); return false; }
-      if (formData.recipient_role === 'student' && formData.target_type === 'section' && !d.section) { setValidationError('Please select a section'); return false; }
+      
       if (formData.recipient_role === 'student' && formData.target_type === 'selected' && !(d.student_ids || []).length) { setValidationError('Please select at least one student'); return false; }
       if (formData.recipient_role === 'teacher' && formData.target_type === 'individual' && !d.teacher_id) { setValidationError('Please select a teacher'); return false; }
-      if (formData.recipient_role === 'teacher' && formData.target_type === 'class_teacher' && !d.class_id) { setValidationError('Please select a class'); return false; }
+      
       if (formData.recipient_role === 'teacher' && formData.target_type === 'subject' && !d.subject_name) { setValidationError('Please select a subject'); return false; }
-      if (formData.recipient_role === 'parent' && formData.target_type === 'individual' && !d.parent_id) { setValidationError('Please select a parent'); return false; }
+      if (formData.recipient_role === 'parent' && formData.target_type === 'student_parent' && !d.class_id) { setValidationError('Please select a class'); return false; }
       if (formData.recipient_role === 'parent' && formData.target_type === 'student_parent' && !d.student_id) { setValidationError('Please select a student'); return false; }
     }
     setValidationError('');
@@ -251,7 +264,7 @@ export default function OthersPage() {
     }
   };
 
-  // âœ… Status toggle â€” same pattern as students/teachers
+  //  Status toggle same pattern as students/teachers
   const handleToggleStatus = async (item: RecipientItem) => {
     const isNotice = activeTab === 'notifications';
     const itemType = isNotice ? 'notice' : 'event';
@@ -339,7 +352,7 @@ export default function OthersPage() {
     setValidationError('');
   };
 
-  const openModal = (type: 'add' | 'modify', item: RecipientItem | null = null, forType: 'notice' | 'event' = 'notice') => {
+  const openModal = (type: 'add' | 'modify' | 'view', item: RecipientItem | null = null, forType: 'notice' | 'event' = 'notice') => {
     setModalType(type);
     setModalFor(forType);
     setValidationError('');
@@ -487,7 +500,7 @@ export default function OthersPage() {
                       <td className="px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm whitespace-nowrap">{formatDate(item.date)}</td>
                       <td className="hidden sm:table-cell px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm">{item.applicable_class || 'all'}</td>
                       <td className="px-3 sm:px-4 py-3">
-                        {/* âœ… Toggle button â€” same UX as students/teachers */}
+                        {/* Ã¢Å“â€¦ Toggle button Ã¢â‚¬â€ same UX as students/teachers */}
                         <button
                           onClick={() => handleToggleStatus(item)}
                           className={`px-2 sm:px-3 py-1 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer ${
@@ -496,11 +509,18 @@ export default function OthersPage() {
                               : 'bg-red-500/20 text-red-400 hover:bg-red-500/30'
                           }`}
                         >
-                          {isActive ? 'â— Active' : 'â—‹ Inactive'}
+                          {isActive ? ' Active' : ' Inactive'}
                         </button>
                       </td>
                       <td className="px-3 sm:px-4 py-3">
                         <div className="flex gap-1.5 sm:gap-2">
+                          <button
+                            onClick={() => openModal('view', item, activeTab === 'notifications' ? 'notice' : 'event')}
+                            title="View"
+                            className="p-1.5 rounded-lg bg-white/10 text-white/70 hover:bg-white/20 transition"
+                          >
+                            <Eye size={16} />
+                          </button>
                           <button
                             onClick={() => openModal('modify', item, activeTab === 'notifications' ? 'notice' : 'event')}
                             className="p-1.5 rounded-lg bg-blue-500/20 text-blue-400 hover:bg-blue-500/30 transition"
@@ -545,7 +565,7 @@ export default function OthersPage() {
                   onClick={() => { setIsModalOpen(false); resetForm(); }}
                   className="text-white/40 hover:text-white"
                 >
-                  âœ•
+                 
                 </button>
               </div>
 
@@ -619,27 +639,75 @@ export default function OthersPage() {
                         </select>
                       </div>
                     </div>
-                    {formData.recipient_role === 'student' && ['individual', 'class', 'section', 'selected'].includes(formData.target_type) && (
+                    {formData.recipient_role === 'student' && ['class', 'section', 'selected'].includes(formData.target_type) && (
                       <div>
                         <label className="text-white/70 text-sm block mb-1">Class</label>
-                        <select value={formData.target_details.class_id || ''} onChange={(e) => { updateTargetDetails('class_id', e.target.value); setFormData((prev) => ({ ...prev, applicable_class: e.target.value || 'all' })); loadSections(e.target.value); }} className="w-full px-3 py-3 bg-white/10 border border-white/20 rounded-xl text-white">
+                        <select value={formData.target_details.class_id || ''} onChange={(e) => { const classId = e.target.value; setFormData((prev) => ({ ...prev, applicable_class: classId || 'all', target_details: { ...prev.target_details, class_id: classId, section: 'all', student_ids: [], student_id: undefined } })); loadSections(classId); }} className="w-full px-3 py-3 bg-white/10 border border-white/20 rounded-xl text-white">
                           <option value="" style={OPTION_STYLE}>Select Class</option>{recipientData.classes.map((c) => <option key={c.class_id} value={c.class_id} style={OPTION_STYLE}>{c.class_name}</option>)}
                         </select>
                       </div>
                     )}
                     {formData.recipient_role === 'student' && formData.target_type === 'section' && (
-                      <div><label className="text-white/70 text-sm block mb-1">Section</label><select value={formData.target_details.section || ''} onChange={(e) => updateTargetDetails('section', e.target.value)} className="w-full px-3 py-3 bg-white/10 border border-white/20 rounded-xl text-white"><option value="" style={OPTION_STYLE}>Select Section</option>{sections.map((section) => <option key={section} value={section} style={OPTION_STYLE}>{section}</option>)}</select></div>
+                      <div>
+                        <label className="text-white/70 text-sm block mb-1">Section</label>
+                        <select value={formData.target_details.section || 'all'} onChange={(e) => updateTargetDetails('section', e.target.value)} className="w-full px-3 py-3 bg-white/10 border border-white/20 rounded-xl text-white">
+                          <option value="all" style={OPTION_STYLE}>All Sections</option>
+                          {sections.map((section) => <option key={section} value={section} style={OPTION_STYLE}>{section}</option>)}
+                        </select>
+                      </div>
                     )}
-                    {formData.recipient_role === 'student' && ['individual', 'selected'].includes(formData.target_type) && (
-                      <div className="space-y-2"><input value={studentSearch} onChange={(e) => setStudentSearch(e.target.value)} placeholder="Search students by name / admission no." className="w-full px-3 py-2 bg-white/10 border border-white/20 rounded-lg text-white placeholder-white/40" />
-                        <div className="max-h-40 overflow-y-auto space-y-1">{recipientData.students.filter((st) => (!formData.target_details.class_id || String(st.class_id) === String(formData.target_details.class_id)) && (!studentSearch || `${st.full_name} ${st.admission_no}`.toLowerCase().includes(studentSearch.toLowerCase()))).map((st) => <label key={st.student_id} className="flex items-center gap-2 text-sm text-white/80 p-2 rounded hover:bg-white/10"><input type={formData.target_type === 'individual' ? 'radio' : 'checkbox'} name="target-student" checked={formData.target_type === 'individual' ? String(formData.target_details.student_id || '') === String(st.student_id) : (formData.target_details.student_ids || []).some((id) => String(id) === String(st.student_id))} onChange={() => formData.target_type === 'individual' ? updateTargetDetails('student_id', st.student_id) : toggleTargetStudent(st.student_id)} />{st.full_name} ({st.admission_no})</label>)}</div>
+                    {formData.recipient_role === 'student' && formData.target_type === 'selected' && (
+                      <div className="space-y-2">
+                        <label className="text-white/70 text-sm block">Section</label>
+                        <select value={formData.target_details.section || 'all'} onChange={(e) => updateTargetDetails('section', e.target.value)} className="w-full px-3 py-3 bg-white/10 border border-white/20 rounded-xl text-white">
+                          <option value="all" style={OPTION_STYLE}>All Sections</option>
+                          {sections.map((section) => <option key={section} value={section} style={OPTION_STYLE}>{section}</option>)}
+                        </select>
+                        <input value={studentSearch} onChange={(e) => setStudentSearch(e.target.value)} placeholder="Search students by name / admission no." className="w-full px-3 py-2 bg-white/10 border border-white/20 rounded-lg text-white placeholder-white/40" />
+                        <div className="max-h-40 overflow-y-auto space-y-1">
+                          {recipientData.students.filter((st) => String(st.class_id) === String(formData.target_details.class_id) && (formData.target_details.section === 'all' || !formData.target_details.section || String(st.section) === String(formData.target_details.section)) && (!studentSearch || `${st.full_name} ${st.admission_no}`.toLowerCase().includes(studentSearch.toLowerCase()))).map((st) => <label key={st.student_id} className="flex items-center gap-2 text-sm text-white/80 p-2 rounded hover:bg-white/10"><input type="checkbox" checked={(formData.target_details.student_ids || []).some((id) => String(id) === String(st.student_id))} onChange={() => toggleTargetStudent(st.student_id)} />{st.full_name} ({st.admission_no})</label>)}
+                        </div>
                       </div>
                     )}
                     {formData.recipient_role === 'teacher' && formData.target_type === 'individual' && <div><label className="text-white/70 text-sm block mb-1">Teacher</label><select value={formData.target_details.teacher_id || ''} onChange={(e) => updateTargetDetails('teacher_id', e.target.value)} className="w-full px-3 py-3 bg-white/10 border border-white/20 rounded-xl text-white"><option value="" style={OPTION_STYLE}>Select Teacher</option>{recipientData.teachers.map((t) => <option key={t.teacher_id} value={t.teacher_id} style={OPTION_STYLE}>{t.full_name}</option>)}</select></div>}
                     {formData.recipient_role === 'teacher' && formData.target_type === 'subject' && <div><label className="text-white/70 text-sm block mb-1">Subject</label><select value={formData.target_details.subject_name || ''} onChange={(e) => updateTargetDetails('subject_name', e.target.value)} className="w-full px-3 py-3 bg-white/10 border border-white/20 rounded-xl text-white"><option value="" style={OPTION_STYLE}>Select Subject</option>{recipientData.subjects.map((sub) => <option key={sub.subject_name} value={sub.subject_name} style={OPTION_STYLE}>{sub.subject_name}</option>)}</select></div>}
-                    {formData.recipient_role === 'parent' && formData.target_type === 'individual' && <div><label className="text-white/70 text-sm block mb-1">Parent / Guardian</label><select value={formData.target_details.parent_id || ''} onChange={(e) => updateTargetDetails('parent_id', e.target.value)} className="w-full px-3 py-3 bg-white/10 border border-white/20 rounded-xl text-white"><option value="" style={OPTION_STYLE}>Select Parent / Guardian</option>{recipientData.parents.map((parent) => <option key={parent.parent_id} value={parent.parent_id} style={OPTION_STYLE}>{parent.full_name}{parent.email ? ` (${parent.email})` : ''}</option>)}</select>{recipientData.parents.length === 0 && <p className="text-amber-300 text-xs mt-1">No parent records found. Check parent_master data.</p>}</div>}
-                    {formData.recipient_role === 'parent' && formData.target_type === 'student_parent' && <div><label className="text-white/70 text-sm block mb-1">Student</label><select value={formData.target_details.student_id || ''} onChange={(e) => updateTargetDetails('student_id', e.target.value)} className="w-full px-3 py-3 bg-white/10 border border-white/20 rounded-xl text-white"><option value="" style={OPTION_STYLE}>Select Student</option>{recipientData.students.map((st) => <option key={st.student_id} value={st.student_id} style={OPTION_STYLE}>{st.full_name} ({st.admission_no})</option>)}</select></div>}
-                    {formData.recipient_role === 'teacher' && formData.target_type === 'class_teacher' && <div><label className="text-white/70 text-sm block mb-1">Class</label><select value={formData.target_details.class_id || ''} onChange={(e) => updateTargetDetails('class_id', e.target.value)} className="w-full px-3 py-3 bg-white/10 border border-white/20 rounded-xl text-white"><option value="" style={OPTION_STYLE}>Select Class</option>{recipientData.classes.map((c) => <option key={c.class_id} value={c.class_id} style={OPTION_STYLE}>{c.class_name}</option>)}</select></div>}
+                    {formData.recipient_role === 'parent' && formData.target_type === 'student_parent' && (
+                      <div className="space-y-3">
+                        <label className="text-white/70 text-sm block">Class</label>
+                        <select value={formData.target_details.class_id || ''} onChange={(e) => { updateTargetDetails('class_id', e.target.value); updateTargetDetails('section', 'all'); updateTargetDetails('student_id', ''); loadSections(e.target.value); }} className="w-full px-3 py-3 bg-white/10 border border-white/20 rounded-xl text-white">
+                          <option value="" style={OPTION_STYLE}>Select Class</option>
+                          {recipientData.classes.map((c) => <option key={c.class_id} value={c.class_id} style={OPTION_STYLE}>{c.class_name}</option>)}
+                        </select>
+                        <label className="text-white/70 text-sm block">Section</label>
+                        <select value={formData.target_details.section || 'all'} onChange={(e) => { updateTargetDetails('section', e.target.value); updateTargetDetails('student_id', ''); }} className="w-full px-3 py-3 bg-white/10 border border-white/20 rounded-xl text-white">
+                          <option value="all" style={OPTION_STYLE}>All Sections</option>
+                          {sections.map((section) => <option key={section} value={section} style={OPTION_STYLE}>{section}</option>)}
+                        </select>
+                        <label className="text-white/70 text-sm block">Student</label>
+                        <select value={formData.target_details.student_id || ''} onChange={(e) => updateTargetDetails('student_id', e.target.value)} className="w-full px-3 py-3 bg-white/10 border border-white/20 rounded-xl text-white">
+                          <option value="" style={OPTION_STYLE}>Select Student</option>
+                          {recipientData.students.filter((st) => String(st.class_id) === String(formData.target_details.class_id) && (formData.target_details.section === 'all' || !formData.target_details.section || String(st.section) === String(formData.target_details.section))).map((st) => <option key={st.student_id} value={st.student_id} style={OPTION_STYLE}>{st.full_name} ({st.admission_no})</option>)}
+                        </select>
+                      </div>
+                    )}
+                    {formData.recipient_role === 'teacher' && formData.target_type === 'class_teacher' && (
+                      <div className="space-y-3">
+                        <label className="text-white/70 text-sm block">Class</label>
+                        <select value={formData.target_details.class_id || 'all'} onChange={(e) => { updateTargetDetails('class_id', e.target.value); updateTargetDetails('section', 'all'); loadSections(e.target.value === 'all' ? '' : e.target.value); }} className="w-full px-3 py-3 bg-white/10 border border-white/20 rounded-xl text-white">
+                          <option value="all" style={OPTION_STYLE}>All Class Teachers</option>
+                          {recipientData.classes.map((c) => <option key={c.class_id} value={c.class_id} style={OPTION_STYLE}>{c.class_name}</option>)}
+                        </select>
+                        {formData.target_details.class_id && formData.target_details.class_id !== 'all' && (
+                          <div>
+                            <label className="text-white/70 text-sm block">Section</label>
+                            <select value={formData.target_details.section || 'all'} onChange={(e) => updateTargetDetails('section', e.target.value)} className="w-full px-3 py-3 bg-white/10 border border-white/20 rounded-xl text-white">
+                              <option value="all" style={OPTION_STYLE}>All Sections</option>
+                              {sections.map((section) => <option key={section} value={section} style={OPTION_STYLE}>{section}</option>)}
+                            </select>
+                          </div>
+                        )}
+                      </div>
+                    )}
                     {formData.recipient_role === 'all' && <p className="text-white/60 text-sm">This notification is intended for all roles.</p>}
                   </div>
                 )}
@@ -700,4 +768,6 @@ export default function OthersPage() {
     </div>
   );
 }
+
+
 
