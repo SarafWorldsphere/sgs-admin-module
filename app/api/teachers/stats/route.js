@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { verifyAdminToken } from '../../../../lib/auth-verify';
 import { sql } from '../../../../lib/db';
 
 // GET /api/teachers/stats
@@ -11,7 +12,18 @@ import { sql } from '../../../../lib/db';
 // the boolean is_active instead, and the schema is not uniform about which.
 // Filtering on it threw `column "record_status" does not exist`, so the
 // counts on the Teachers screen came back as an error rather than numbers.
-export async function GET() {
+export async function GET(request) {
+  const auth = verifyAdminToken(request);
+
+  if (!auth.valid) {
+    return NextResponse.json(
+      { error: auth.error },
+      {
+        status: auth.error === 'Insufficient permissions' ? 403 : 401,
+      }
+    );
+  }
+
   try {
     const rows = await sql`
       SELECT

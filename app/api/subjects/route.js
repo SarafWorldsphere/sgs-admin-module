@@ -1,9 +1,20 @@
 import { NextResponse } from 'next/server';
+import { verifyAdminToken } from '../../../lib/auth-verify';
 import { sql } from '../../../lib/db';
 
 // GET /api/subjects         → all distinct subjects across the school
 // GET /api/subjects?class_id=18  → subjects for that class only (kept for back-compat)
 export async function GET(request) {
+  const auth = verifyAdminToken(request);
+
+if (!auth.valid) {
+  return NextResponse.json(
+    { error: auth.error },
+    {
+      status: auth.error === 'Insufficient permissions' ? 403 : 401,
+    }
+  );
+}
 
   try {
     const { searchParams } = new URL(request.url);
