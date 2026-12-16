@@ -27,7 +27,11 @@ import { NextResponse } from 'next/server';
 import jwt from 'jsonwebtoken';
 import { sql } from '../../../../lib/db';
 
-const JWT_SECRET = process.env.AUTH_SECRET || 'your-shared-secret';
+const JWT_SECRET = process.env.AUTH_SECRET;
+const JWT_ALGORITHM = process.env.JWT_ALGORITHM;
+const JWT_EXPIRY_MINUTES = Number(
+  process.env.JWT_ACCESS_TOKEN_EXPIRE_MINUTES
+);
 
 // Compared lowercase: the column stores 'admin' on this deployment, but the
 // older single-tenant data used the longer spellings.
@@ -35,6 +39,17 @@ const ADMIN_ROLES = new Set(['admin', 'school admin', 'super admin']);
 
 export async function POST(request) {
   try {
+        if (
+      !JWT_SECRET ||
+      JWT_ALGORITHM !== 'HS256' ||
+      !Number.isInteger(JWT_EXPIRY_MINUTES) ||
+      JWT_EXPIRY_MINUTES <= 0
+    ) {
+      return NextResponse.json(
+        { error: 'JWT configuration is missing or invalid' },
+        { status: 500 }
+      );
+    }
     // This endpoint mints an administrator credential from nothing but an
     // email address, so it must only answer the portal. The previous version
     // checked nothing at all: anything able to reach port 4105 could have
@@ -90,7 +105,10 @@ export async function POST(request) {
         tenant_id: user.tenant_id,
       },
       JWT_SECRET,
-      { expiresIn: '1d' },
+            {
+        algorithm: JWT_ALGORITHM,
+        expiresIn: JWT_EXPIRY_MINUTES * 60,
+      },
     );
 
     // access_token is the field the portal reads. `token` is kept alongside

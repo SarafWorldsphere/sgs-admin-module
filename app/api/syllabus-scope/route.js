@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { verifyAdminToken } from '../../../lib/auth-verify';
 import { sql } from '../../../lib/db';
 
 /**
@@ -13,7 +14,18 @@ import { sql } from '../../../lib/db';
  * Tenant scoping comes from lib/db.js, so this only ever returns the school
  * the request's Host resolves to.
  */
-export async function GET() {
+export async function GET(request) {
+  const auth = verifyAdminToken(request);
+
+  if (!auth.valid) {
+    return NextResponse.json(
+      { error: auth.error },
+      {
+        status: auth.error === 'Insufficient permissions' ? 403 : 401,
+      }
+    );
+  }
+
   try {
     // section_name, not section. And unlike timetable/period_master, these
     // two tables do carry record_status, so the soft-delete filter belongs

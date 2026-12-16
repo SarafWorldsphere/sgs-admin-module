@@ -86,11 +86,18 @@ export default function AdminLayoutClient({
     setShowLogoutConfirm(true);
   };
 
-  const confirmLogout = () => {
+const confirmLogout = async () => {
+  try {
+    await fetch('/admin/api/auth/logout', {
+      method: 'POST',
+      credentials: 'include',
+    });
+  } finally {
     localStorage.clear();
     sessionStorage.clear();
-    window.location.href = window.location.origin; 
-  };
+    window.location.href = window.location.origin;
+  }
+};
 
   // CRUCIAL FIX: Paths here DO NOT have '/admin' in them.
   // Next.js <Link> will automatically add the basePath '/admin'

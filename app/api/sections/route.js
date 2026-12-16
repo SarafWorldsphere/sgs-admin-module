@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { verifyAdminToken } from '../../../lib/auth-verify';
 import { sql } from '../../../lib/db';
 
 
@@ -6,6 +7,16 @@ import { sql } from '../../../lib/db';
 // Returns distinct sections that actually have students in this class.
 // Falls back to the class_master.section_name if no students yet.
 export async function GET(request) {
+  const auth = verifyAdminToken(request);
+
+if (!auth.valid) {
+  return NextResponse.json(
+    { error: auth.error },
+    {
+      status: auth.error === 'Insufficient permissions' ? 403 : 401,
+    }
+  );
+}
   try {
     const { searchParams } = new URL(request.url);
     const classIdParam = searchParams.get('class_id');

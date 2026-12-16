@@ -1,11 +1,32 @@
 import { NextResponse } from 'next/server';
+import { verifyAdminToken } from '../../../lib/auth-verify';
 import { sql } from '../../../lib/db';
+
+function checkAdmin(request) {
+  const auth = verifyAdminToken(request);
+
+  if (!auth.valid) {
+    return NextResponse.json(
+      { error: auth.error },
+      {
+        status: auth.error === 'Insufficient permissions' ? 403 : 401,
+      }
+    );
+  }
+
+  return null;
+}
+
+
 
 // ============================================================================
 // GET — return BOTH Active + Inactive. Graceful if table doesn't exist.
 // ============================================================================
 
-export async function GET() {
+export async function GET(request) {
+  const authError = checkAdmin(request);
+  if (authError) return authError;
+
   try {
     const events = await sql`
       SELECT 
@@ -37,6 +58,8 @@ export async function GET() {
 // ============================================================================
 
 export async function POST(request) {
+  const authError = checkAdmin(request);
+if (authError) return authError;
   try {
     const body = await request.json();
     const { id, title, message, date, applicable_class, type } = body;
@@ -84,6 +107,8 @@ export async function POST(request) {
 // ============================================================================
 
 export async function PUT(request) {
+  const authError = checkAdmin(request);
+if (authError) return authError;
   try {
     const body = await request.json();
     const { id, status } = body;
@@ -124,6 +149,8 @@ export async function PUT(request) {
 // ============================================================================
 
 export async function DELETE(request) {
+  const authError = checkAdmin(request);
+if (authError) return authError;
   try {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');

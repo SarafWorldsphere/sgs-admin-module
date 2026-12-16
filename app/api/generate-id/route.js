@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { verifyAdminToken } from '../../../lib/auth-verify';
 import { sql } from '../../../lib/db';
 
 /**
@@ -65,6 +66,17 @@ async function highestNumber(type, prefix) {
 }
 
 export async function GET(request) {
+  const auth = verifyAdminToken(request);
+
+  if (!auth.valid) {
+    return NextResponse.json(
+      { error: auth.error },
+      {
+        status: auth.error === 'Insufficient permissions' ? 403 : 401,
+      }
+    );
+  }
+
   const { searchParams } = new URL(request.url);
   const type = searchParams.get('type') || 'student';
   const prefix = prefixFor(type);
