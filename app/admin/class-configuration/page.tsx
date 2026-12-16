@@ -113,8 +113,8 @@ export default function ClassConfigurationPage() {
 
     try {
       const [classData, subjectData] = await Promise.all([
-        api('/api/classes?view=management'),
-        api('/api/subjects?view=management'),
+        api('/admin/api/classes?view=management'),
+        api('/admin/api/subjects?view=management'),
       ]);
 
       setClasses(Array.isArray(classData) ? classData : []);
@@ -293,7 +293,7 @@ export default function ClassConfigurationPage() {
     clearMessages();
 
     try {
-      await api('/api/classes', 'POST', {
+      await api('/admin/api/classes', 'POST', {
         class_name: className.trim(),
         section_name: sectionName.trim(),
         academic_year: academicYear.trim(),
@@ -322,7 +322,7 @@ export default function ClassConfigurationPage() {
     clearMessages();
 
     try {
-      await api('/api/classes', 'PUT', {
+      await api('/admin/api/classes', 'PUT', {
         action: 'update_group',
         old_class_name: editingGroup.class_name,
         class_name: className.trim(),
@@ -354,7 +354,7 @@ export default function ClassConfigurationPage() {
     clearMessages();
 
     try {
-      await api('/api/classes', 'PUT', {
+      await api('/admin/api/classes', 'PUT', {
         class_id: Number(editingClass.class_id),
         class_name: editingClass.class_name,
         section_name: sectionName.trim(),
@@ -385,7 +385,7 @@ export default function ClassConfigurationPage() {
     clearMessages();
 
     try {
-      await api('/api/sections', 'POST', {
+      await api('/admin/api/sections', 'POST', {
         class_id: Number(selectedClassId),
         section_name: sectionName.trim(),
       });
@@ -413,7 +413,7 @@ export default function ClassConfigurationPage() {
 
     try {
       if (modalMode === 'editSubject' && editingSubject) {
-        await api('/api/subjects', 'PUT', {
+        await api('/admin/api/subjects', 'PUT', {
           subject_id: Number(editingSubject.subject_id),
           subject_name: subjectName.trim(),
           subject_code: subjectCode.trim(),
@@ -421,7 +421,7 @@ export default function ClassConfigurationPage() {
 
         setMessage('Subject updated successfully.');
       } else {
-        await api('/api/subjects', 'POST', {
+        await api('/admin/api/subjects', 'POST', {
           class_id: Number(selectedClassId),
           subject_name: subjectName.trim(),
           subject_code: subjectCode.trim(),
@@ -450,7 +450,7 @@ export default function ClassConfigurationPage() {
     clearMessages();
 
     try {
-      await api(`/api/sections?class_id=${row.class_id}`, 'DELETE');
+      await api(`/admin/api/sections?class_id=${row.class_id}`, 'DELETE');
       setMessage('Section deactivated successfully.');
       await loadData();
     } catch (err) {
@@ -473,7 +473,7 @@ export default function ClassConfigurationPage() {
     clearMessages();
 
     try {
-      await api(`/api/subjects?subject_id=${row.subject_id}`, 'DELETE');
+      await api(`/admin/api/subjects?subject_id=${row.subject_id}`, 'DELETE');
       setMessage('Subject deactivated successfully.');
       await loadData();
     } catch (err) {
