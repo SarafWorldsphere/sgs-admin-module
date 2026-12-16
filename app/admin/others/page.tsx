@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import { useState, useEffect } from 'react';
 import {
@@ -91,6 +91,8 @@ export default function OthersPage() {
     } catch (error) {
       console.error('Error fetching notices:', error);
       setNotifications([]);
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -506,7 +508,7 @@ parent: [
                         </div>
                       </td>
                       <td className="px-3 sm:px-4 py-3">
-                        {/* Ã¢Å“â€¦ Toggle button Ã¢â‚¬â€ same UX as students/teachers */}
+                        {/* âœ… Toggle button â€” same UX as students/teachers */}
                         <button
                           onClick={() => handleToggleStatus(item)}
                           className={`px-2 sm:px-3 py-1 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer ${
