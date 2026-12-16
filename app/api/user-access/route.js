@@ -123,9 +123,9 @@ export async function POST(request) {
     const mobile = String(body.mobile_no || '').trim();
     const roleId = String(body.role_id || '').trim();
 
-    if (!fullName || !username || !email || !roleId) {
+    if (!fullName || !email || !roleId) {
       return NextResponse.json(
-        { error: 'Name, Username, Email and Role are required' },
+        { error: 'Name, Email and Role are required' },
         { status: 400 }
       );
     }
@@ -165,7 +165,7 @@ export async function POST(request) {
         AND (
           LOWER(COALESCE(email_id, '')) = ${email}
           OR LOWER(COALESCE(login_id, '')) = ${email}
-          OR LOWER(COALESCE(username, '')) = ${username.toLowerCase()}
+          OR (${username || null} IS NOT NULL AND LOWER(COALESCE(username, '')) = ${username.toLowerCase()})
         )
       LIMIT 1
     `;
@@ -200,7 +200,7 @@ export async function POST(request) {
       VALUES (
         ${auth.tenantId},
         ${email},
-        ${username},
+        ${username || null},
         ${passwordHash},
         ${fullName},
         ${email},
@@ -271,9 +271,9 @@ export async function PATCH(request) {
       const mobile = String(body.mobile_no || '').trim();
       const roleId = String(body.role_id || '').trim();
 
-      if (!fullName || !username || !email || !roleId) {
+      if (!fullName || !email || !roleId) {
         return NextResponse.json(
-          { error: 'Name, Username, Email and Role are required' },
+          { error: 'Name, Email and Role are required' },
           { status: 400 }
         );
       }
@@ -314,7 +314,7 @@ export async function PATCH(request) {
           AND (
             LOWER(COALESCE(email_id, '')) = ${email}
             OR LOWER(COALESCE(login_id, '')) = ${email}
-            OR LOWER(COALESCE(username, '')) = ${username.toLowerCase()}
+            OR (${username || null} IS NOT NULL AND LOWER(COALESCE(username, '')) = ${username.toLowerCase()})
           )
         LIMIT 1
       `;
@@ -330,7 +330,7 @@ export async function PATCH(request) {
         UPDATE public.users_masters u
         SET
           full_name = ${fullName},
-          username = ${username},
+          username = ${username || null},
           login_id = ${email},
           email_id = ${email},
           mobile_no = ${mobile || null},

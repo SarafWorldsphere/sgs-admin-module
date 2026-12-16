@@ -219,16 +219,7 @@ export async function POST(request) {
       }
 
       // Teacher â€” class teacher
-      if (
-        recipientRole === 'teacher' &&
-        targetType === 'class_teacher' &&
-        !targetDetails.class_id
-      ) {
-        return NextResponse.json(
-          { error: 'Please select a class' },
-          { status: 400 }
-        );
-      }
+
 
       // Teacher â€” subject
       if (
@@ -307,7 +298,6 @@ export async function POST(request) {
           INNER JOIN parent_master pm
             ON pm.parent_id = psm.parent_id
           WHERE psm.student_id = ${studentRows[0].student_id}
-            AND pm.record_status IS DISTINCT FROM 'Deleted'
           ORDER BY pm.parent_id
         `;
 

@@ -610,7 +610,8 @@ export default function UserAccessPage() {
                 <FormField
                   label="Username"
                   value={form.username}
-                  placeholder="Optional"
+                  disabled
+                  placeholder="Disabled"
                   onChange={(value) =>
                     setForm({ ...form, username: value })
                   }
@@ -720,6 +721,7 @@ function FormField({
   required = false,
   placeholder = '',
   maxLength,
+  disabled = false,
 }: {
   label: string;
   value: string;
@@ -728,6 +730,7 @@ function FormField({
   required?: boolean;
   placeholder?: string;
   maxLength?: number;
+  disabled?: boolean;
 }) {
   return (
     <div>
@@ -739,11 +742,12 @@ function FormField({
       <input
         type={type}
         required={required}
+        disabled={disabled}
         value={value}
         maxLength={maxLength}
         placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full rounded-xl border border-white/10 bg-slate-900 px-4 py-3 text-sm text-white outline-none placeholder:text-white/30 focus:border-blue-400"
+        className={`w-full rounded-xl border border-white/10 bg-slate-900 px-4 py-3 text-sm text-white outline-none placeholder:text-white/30 focus:border-blue-400 ${disabled ? 'cursor-not-allowed opacity-50' : ''}`}
       />
     </div>
   );
