@@ -41,7 +41,6 @@ export async function GET(request) {
       ORDER BY class_id
     `;
 
-    // Detailed rows for Class Configuration management UI
     if (view === 'management') {
       return NextResponse.json(rows);
     }
@@ -154,13 +153,70 @@ export async function POST(request) {
   }
 }
 
-// PUT: Update one class/section row using class_id
+// PUT: Update one section OR update a complete class group
 export async function PUT(request) {
   const auth = checkAuth(request);
   if (auth.response) return auth.response;
 
   try {
     const body = await request.json();
+
+    // New operation: update class name for every section
+    // belonging to the same class group and academic year.
+    if (body.action === 'update_group') {
+      const oldClassName = String(body.old_class_name || '').trim();
+      const newClassName = String(body.class_name || '').trim();
+
+      if (
+        !oldClassName ||
+        !newClassName ||
+        !Object.prototype.hasOwnProperty.call(body, 'academic_year')
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              'old_class_name, class_name and academic_year are required for group update',
+          },
+          { status: 400 }
+        );
+      }
+
+      const academicYear = String(body.academic_year || '').trim() || null;
+
+      const rows = await transaction(async (tx) => {
+        return await tx`
+          UPDATE public.class_master
+          SET
+            class_name = ${newClassName},
+            modified_datetime = NOW(),
+            version_no = COALESCE(version_no, 0) + 1
+          WHERE tenant_id = ${auth.user.tenant_id}
+            AND class_name = ${oldClassName}
+            AND academic_year IS NOT DISTINCT FROM ${academicYear}
+            AND record_status = 'Active'
+          RETURNING
+            class_id,
+            class_name,
+            section_name,
+            academic_year
+        `;
+      });
+
+      if (rows.length === 0) {
+        return NextResponse.json(
+          { error: 'Class group not found' },
+          { status: 404 }
+        );
+      }
+
+      return NextResponse.json({
+        message: 'Class group updated successfully',
+        updated_count: rows.length,
+        classes: rows,
+      });
+    }
+
+    // Existing operation: update only one class/section row.
     const classId = Number(body.class_id);
 
     if (!Number.isSafeInteger(classId) || classId <= 0) {

@@ -17,21 +17,34 @@ import {
 } from 'lucide-react';
 
 type ClassRow = {
-  class_id: number;
+  class_id: number | string;
   class_name: string;
   section_name: string | null;
   academic_year: string | null;
 };
 
 type SubjectRow = {
-  subject_id: number;
-  class_id: number;
+  subject_id: number | string;
+  class_id: number | string;
   subject_name: string;
   subject_code: string | null;
 };
 
+type ClassGroup = {
+  class_name: string;
+  academic_year: string | null;
+  sections: ClassRow[];
+};
+
 type Tab = 'classes' | 'subjects';
-type ModalMode = 'addClass' | 'addSection' | 'editClass' | 'addSubject' | 'editSubject';
+
+type ModalMode =
+  | 'addClass'
+  | 'addSection'
+  | 'editGroup'
+  | 'editSection'
+  | 'addSubject'
+  | 'editSubject';
 
 const inputClass =
   'w-full rounded-xl border border-white/20 bg-white/10 px-3.5 py-3 text-sm text-white placeholder-white/40 outline-none focus:border-cyan-400 [color-scheme:dark] [&>option]:bg-slate-900 [&>option]:text-white';
@@ -64,6 +77,10 @@ async function api(path: string, method = 'GET', body?: object) {
   return data;
 }
 
+function sameId(a: number | string, b: number | string) {
+  return String(a) === String(b);
+}
+
 export default function ClassConfigurationPage() {
   const [activeTab, setActiveTab] = useState<Tab>('classes');
 
@@ -81,6 +98,7 @@ export default function ClassConfigurationPage() {
 
   const [editingClass, setEditingClass] = useState<ClassRow | null>(null);
   const [editingSubject, setEditingSubject] = useState<SubjectRow | null>(null);
+  const [editingGroup, setEditingGroup] = useState<ClassGroup | null>(null);
 
   const [className, setClassName] = useState('');
   const [sectionName, setSectionName] = useState('');
@@ -114,21 +132,21 @@ export default function ClassConfigurationPage() {
     void loadData();
   }, [loadData]);
 
-  // Group class_master rows by class name and academic year.
-  // Each row represents one section and has its own class_id.
+  // One class group = class name + academic year.
+  // Each class_master row represents one section with its own class_id.
   const classGroups = useMemo(() => {
-    const groups = new Map<string, {
-      class_name: string;
-      academic_year: string | null;
-      sections: ClassRow[];
-    }>();
+    const groups = new Map<string, ClassGroup>();
 
     classes.forEach((row) => {
-      const key = `${row.class_name.trim().toLowerCase()}__${(row.academic_year || '').trim().toLowerCase()}`;
+      const name = (row.class_name || '').trim();
+      const year = (row.academic_year || '').trim();
+
+      // Keep exact class-name/year groups separate.
+      const key = JSON.stringify([name, year]);
 
       if (!groups.has(key)) {
         groups.set(key, {
-          class_name: row.class_name,
+          class_name: name,
           academic_year: row.academic_year,
           sections: [],
         });
@@ -167,8 +185,8 @@ export default function ClassConfigurationPage() {
     if (!term) return subjects;
 
     return subjects.filter((item) => {
-      const classRow = classes.find(
-        (row) => row.class_id === item.class_id
+      const classRow = classes.find((row) =>
+        sameId(row.class_id, item.class_id)
       );
 
       return [
@@ -191,23 +209,20 @@ export default function ClassConfigurationPage() {
     setModalMode('addClass');
     setEditingClass(null);
     setEditingSubject(null);
+    setEditingGroup(null);
     setClassName('');
     setSectionName('');
     setAcademicYear('');
     setModalOpen(true);
   }
 
-  function openAddSectionModal(group: {
-    class_name: string;
-    academic_year: string | null;
-    sections: ClassRow[];
-  }) {
+  function openAddSectionModal(group: ClassGroup) {
     clearMessages();
     setModalMode('addSection');
     setEditingClass(null);
     setEditingSubject(null);
+    setEditingGroup(null);
 
-    // Use an existing section row as the parent class reference.
     setSelectedClassId(String(group.sections[0]?.class_id || ''));
     setClassName(group.class_name);
     setAcademicYear(group.academic_year || '');
@@ -215,11 +230,26 @@ export default function ClassConfigurationPage() {
     setModalOpen(true);
   }
 
-  function openEditClassModal(row: ClassRow) {
+  function openEditGroupModal(group: ClassGroup) {
     clearMessages();
-    setModalMode('editClass');
+    setModalMode('editGroup');
+    setEditingClass(null);
+    setEditingSubject(null);
+    setEditingGroup(group);
+
+    setClassName(group.class_name);
+    setSectionName('');
+    setAcademicYear(group.academic_year || '');
+    setModalOpen(true);
+  }
+
+  function openEditSectionModal(row: ClassRow) {
+    clearMessages();
+    setModalMode('editSection');
     setEditingClass(row);
     setEditingSubject(null);
+    setEditingGroup(null);
+
     setClassName(row.class_name);
     setSectionName(row.section_name || '');
     setAcademicYear(row.academic_year || '');
@@ -231,6 +261,7 @@ export default function ClassConfigurationPage() {
     setModalMode(row ? 'editSubject' : 'addSubject');
     setEditingSubject(row || null);
     setEditingClass(null);
+    setEditingGroup(null);
 
     setSelectedClassId(
       String(row?.class_id || classes[0]?.class_id || '')
@@ -246,8 +277,10 @@ export default function ClassConfigurationPage() {
     setModalOpen(false);
     setEditingClass(null);
     setEditingSubject(null);
+    setEditingGroup(null);
   }
 
+  // Add a new class with its first section.
   async function saveClass(event: React.FormEvent) {
     event.preventDefault();
 
@@ -260,29 +293,81 @@ export default function ClassConfigurationPage() {
     clearMessages();
 
     try {
-      if (modalMode === 'editClass' && editingClass) {
-        await api('/api/classes', 'PUT', {
-          class_id: editingClass.class_id,
-          class_name: className.trim(),
-          section_name: sectionName.trim(),
-          academic_year: academicYear.trim(),
-        });
-
-        setMessage('Class and section details updated successfully.');
-      } else {
-        await api('/api/classes', 'POST', {
-          class_name: className.trim(),
-          section_name: sectionName.trim(),
-          academic_year: academicYear.trim(),
-        });
-
-        setMessage('Class added successfully.');
-      }
+      await api('/api/classes', 'POST', {
+        class_name: className.trim(),
+        section_name: sectionName.trim(),
+        academic_year: academicYear.trim(),
+      });
 
       setModalOpen(false);
+      setMessage('Class added successfully.');
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save class.');
+      setError(err instanceof Error ? err.message : 'Could not add class.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Update the class name for every section in this exact group.
+  async function saveGroup(event: React.FormEvent) {
+    event.preventDefault();
+
+    if (!editingGroup || !className.trim() || !academicYear.trim()) {
+      setError('Class name and academic year are required.');
+      return;
+    }
+
+    setBusy(true);
+    clearMessages();
+
+    try {
+      await api('/api/classes', 'PUT', {
+        action: 'update_group',
+        old_class_name: editingGroup.class_name,
+        class_name: className.trim(),
+        academic_year: editingGroup.academic_year || '',
+      });
+
+      setModalOpen(false);
+      setMessage('Class name updated for all sections in this group.');
+      await loadData();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Could not update class group.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Update only the selected section row.
+  async function saveSection(event: React.FormEvent) {
+    event.preventDefault();
+
+    if (!editingClass || !sectionName.trim()) {
+      setError('Section name is required.');
+      return;
+    }
+
+    setBusy(true);
+    clearMessages();
+
+    try {
+      await api('/api/classes', 'PUT', {
+        class_id: Number(editingClass.class_id),
+        class_name: editingClass.class_name,
+        section_name: sectionName.trim(),
+        academic_year: editingClass.academic_year || '',
+      });
+
+      setModalOpen(false);
+      setMessage('Section updated successfully.');
+      await loadData();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Could not update section.'
+      );
     } finally {
       setBusy(false);
     }
@@ -329,7 +414,7 @@ export default function ClassConfigurationPage() {
     try {
       if (modalMode === 'editSubject' && editingSubject) {
         await api('/api/subjects', 'PUT', {
-          subject_id: editingSubject.subject_id,
+          subject_id: Number(editingSubject.subject_id),
           subject_name: subjectName.trim(),
           subject_code: subjectCode.trim(),
         });
@@ -400,13 +485,14 @@ export default function ClassConfigurationPage() {
     }
   }
 
-  const modalTitle = {
+  const modalTitle: Record<ModalMode, string> = {
     addClass: 'Add Class',
     addSection: 'Add Another Section',
-    editClass: 'Edit Class / Section',
+    editGroup: 'Edit Class Name',
+    editSection: 'Edit Section',
     addSubject: 'Add Subject',
     editSubject: 'Edit Subject',
-  }[modalMode];
+  };
 
   return (
     <main className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 px-4 py-8 text-white sm:px-8">
@@ -551,12 +637,15 @@ export default function ClassConfigurationPage() {
             <div className="space-y-4">
               {filteredGroups.map((group) => (
                 <div
-                  key={`${group.class_name}-${group.academic_year || ''}`}
+                  key={JSON.stringify([
+                    group.class_name,
+                    group.academic_year || '',
+                  ])}
                   className="overflow-hidden rounded-2xl border border-white/10 bg-slate-950/30"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-white/5 px-4 py-4">
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <GraduationCap size={19} className="text-cyan-300" />
                         <h3 className="font-semibold">{group.class_name}</h3>
                       </div>
@@ -567,21 +656,33 @@ export default function ClassConfigurationPage() {
                       </p>
                     </div>
 
-                    <button
-                      type="button"
-                      className={secondaryButton}
-                      disabled={busy}
-                      onClick={() => openAddSectionModal(group)}
-                    >
-                      <Plus size={16} />
-                      Add Another Section
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        className={secondaryButton}
+                        disabled={busy}
+                        onClick={() => openEditGroupModal(group)}
+                      >
+                        <Pencil size={15} />
+                        Edit Class
+                      </button>
+
+                      <button
+                        type="button"
+                        className={secondaryButton}
+                        disabled={busy}
+                        onClick={() => openAddSectionModal(group)}
+                      >
+                        <Plus size={16} />
+                        Add Another Section
+                      </button>
+                    </div>
                   </div>
 
                   <div className="divide-y divide-white/5">
                     {group.sections.map((row) => (
                       <div
-                        key={row.class_id}
+                        key={String(row.class_id)}
                         className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 hover:bg-white/5"
                       >
                         <div className="flex items-center gap-3">
@@ -601,10 +702,10 @@ export default function ClassConfigurationPage() {
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
-                            title="Edit class and section"
+                            title="Edit this section"
                             className="rounded-lg p-2 text-cyan-300 hover:bg-white/10"
                             disabled={busy}
-                            onClick={() => openEditClassModal(row)}
+                            onClick={() => openEditSectionModal(row)}
                           >
                             <Pencil size={17} />
                           </button>
@@ -645,13 +746,13 @@ export default function ClassConfigurationPage() {
                 </thead>
                 <tbody>
                   {filteredSubjects.map((row) => {
-                    const classRow = classes.find(
-                      (item) => item.class_id === row.class_id
+                    const classRow = classes.find((item) =>
+                      sameId(item.class_id, row.class_id)
                     );
 
                     return (
                       <tr
-                        key={row.subject_id}
+                        key={String(row.subject_id)}
                         className="border-b border-white/5 hover:bg-white/5"
                       >
                         <td className="px-3 py-4 text-slate-400">
@@ -710,7 +811,9 @@ export default function ClassConfigurationPage() {
           <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/70 p-4">
             <div className="my-8 w-full max-w-xl rounded-2xl border border-white/10 bg-slate-900 p-6 shadow-2xl">
               <div className="mb-6 flex items-center justify-between gap-3">
-                <h2 className="text-xl font-semibold">{modalTitle}</h2>
+                <h2 className="text-xl font-semibold">
+                  {modalTitle[modalMode]}
+                </h2>
 
                 <button
                   type="button"
@@ -723,7 +826,7 @@ export default function ClassConfigurationPage() {
                 </button>
               </div>
 
-              {(modalMode === 'addClass' || modalMode === 'editClass') && (
+              {modalMode === 'addClass' && (
                 <form onSubmit={saveClass} className="space-y-4">
                   <label className="block space-y-2 text-sm">
                     Class name
@@ -738,7 +841,7 @@ export default function ClassConfigurationPage() {
                   </label>
 
                   <label className="block space-y-2 text-sm">
-                    Section name
+                    First section name
                     <input
                       className={inputClass}
                       required
@@ -771,7 +874,103 @@ export default function ClassConfigurationPage() {
                       Cancel
                     </button>
                     <button className={primaryButton} disabled={busy}>
-                      {busy ? 'Saving...' : 'Save'}
+                      {busy ? 'Saving...' : 'Save Class'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {modalMode === 'editGroup' && (
+                <form onSubmit={saveGroup} className="space-y-4">
+                  <div className="rounded-xl border border-white/10 bg-white/5 p-4 text-sm">
+                    <p className="text-slate-400">Current class name</p>
+                    <p className="mt-1 font-semibold text-white">
+                      {editingGroup?.class_name}
+                    </p>
+                    <p className="mt-2 text-xs text-slate-400">
+                      Academic Year: {editingGroup?.academic_year || '—'}
+                    </p>
+                    <p className="mt-2 text-xs text-cyan-200">
+                      All {editingGroup?.sections.length || 0} sections in this
+                      class group will receive the new class name. Section
+                      names and IDs will remain unchanged.
+                    </p>
+                  </div>
+
+                  <label className="block space-y-2 text-sm">
+                    New class name
+                    <input
+                      className={inputClass}
+                      required
+                      maxLength={100}
+                      value={className}
+                      onChange={(event) => setClassName(event.target.value)}
+                    />
+                  </label>
+
+                  <label className="block space-y-2 text-sm">
+                    Academic year
+                    <input
+                      className={inputClass}
+                      value={academicYear}
+                      disabled
+                      readOnly
+                    />
+                  </label>
+
+                  <div className="flex justify-end gap-3 pt-3">
+                    <button
+                      type="button"
+                      className={secondaryButton}
+                      onClick={closeModal}
+                      disabled={busy}
+                    >
+                      Cancel
+                    </button>
+                    <button className={primaryButton} disabled={busy}>
+                      {busy ? 'Updating...' : 'Update Class Group'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {modalMode === 'editSection' && (
+                <form onSubmit={saveSection} className="space-y-4">
+                  <div className="rounded-xl border border-white/10 bg-white/5 p-4 text-sm">
+                    <p className="text-slate-400">Class</p>
+                    <p className="mt-1 font-semibold text-white">
+                      {editingClass?.class_name}
+                    </p>
+                    <p className="mt-1 text-xs text-slate-400">
+                      Academic Year: {editingClass?.academic_year || '—'}
+                    </p>
+                    <p className="mt-1 text-xs text-slate-400">
+                      Section ID: {editingClass?.class_id}
+                    </p>
+                  </div>
+
+                  <label className="block space-y-2 text-sm">
+                    Section name
+                    <input
+                      className={inputClass}
+                      required
+                      maxLength={50}
+                      value={sectionName}
+                      onChange={(event) => setSectionName(event.target.value)}
+                    />
+                  </label>
+
+                  <div className="flex justify-end gap-3 pt-3">
+                    <button
+                      type="button"
+                      className={secondaryButton}
+                      onClick={closeModal}
+                      disabled={busy}
+                    >
+                      Cancel
+                    </button>
+                    <button className={primaryButton} disabled={busy}>
+                      {busy ? 'Updating...' : 'Update Section'}
                     </button>
                   </div>
                 </form>
@@ -818,7 +1017,8 @@ export default function ClassConfigurationPage() {
                 </form>
               )}
 
-              {(modalMode === 'addSubject' || modalMode === 'editSubject') && (
+              {(modalMode === 'addSubject' ||
+                modalMode === 'editSubject') && (
                 <form onSubmit={saveSubject} className="space-y-4">
                   <label className="block space-y-2 text-sm">
                     Class / Section
@@ -826,19 +1026,26 @@ export default function ClassConfigurationPage() {
                       className={inputClass}
                       required
                       value={selectedClassId}
-                      onChange={(event) => setSelectedClassId(event.target.value)}
+                      onChange={(event) =>
+                        setSelectedClassId(event.target.value)
+                      }
                       disabled={modalMode === 'editSubject'}
                     >
                       <option value="">Choose class / section</option>
                       {classes.map((item) => (
-                        <option key={item.class_id} value={item.class_id}>
-                          {item.class_name} - {item.section_name || 'No section'} ({item.academic_year || 'No year'})
+                        <option
+                          key={String(item.class_id)}
+                          value={item.class_id}
+                        >
+                          {item.class_name} - {item.section_name || 'No section'} (
+                          {item.academic_year || 'No year'})
                         </option>
                       ))}
                     </select>
                     {modalMode === 'editSubject' && (
                       <p className="text-xs text-slate-400">
-                        Class / Section cannot be changed while editing a subject.
+                        Class / Section cannot be changed while editing a
+                        subject.
                       </p>
                     )}
                   </label>
