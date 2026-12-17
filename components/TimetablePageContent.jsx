@@ -17,9 +17,8 @@ const teacherKey = (value) => String(value || '').trim().toLocaleLowerCase();
 
 export default function TimetablePageContent() {
   const [viewMode, setViewMode] = useState('class');
-  
+
   const [classes, setClasses] = useState([]);
-  const [sectionsByClass, setSectionsByClass] = useState({});
   const [selectedClass, setSelectedClass] = useState('');
   const [selectedSection, setSelectedSection] = useState('');
 
@@ -40,6 +39,29 @@ export default function TimetablePageContent() {
   const showAlert = (message, variant = 'error', title = 'Error') => setAlertState({ isOpen: true, title, message, variant });
   const closeAlert = () => setAlertState({ isOpen: false, title: '', message: '', variant: 'info' });
 
+  // The grouped classes response includes section_rows with one row per
+  // configured Class + Section. Resolve the exact class_id after selection.
+  const classRows = classes.flatMap((group) =>
+    Array.isArray(group.section_rows) ? group.section_rows : []
+  );
+  const classNames = [...new Set(classes.map((group) => String(group.class_name || '').trim()).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b));
+  const availableSections = [...new Set(
+    classRows
+      .filter((row) => String(row.class_name || '').trim() === String(selectedClass).trim())
+      .map((row) => String(row.section_name || '').trim())
+      .filter(Boolean)
+  )].sort((a, b) => a.localeCompare(b));
+  const selectedClassRows = classRows.filter((row) =>
+    String(row.class_name || '').trim() === String(selectedClass).trim()
+    && String(row.section_name || '').trim() === String(selectedSection).trim()
+  );
+  const selectedClassRow = selectedClassRows.find((row) => String(row.academic_year || '') === DEFAULT_YEAR)
+    || selectedClassRows[0]
+    || null;
+  const selectedClassId = selectedClassRow?.class_id || '';
+  const selectedAcademicYear = selectedClassRow?.academic_year || DEFAULT_YEAR;
+
   useEffect(() => {
     (async () => {
       try {
@@ -51,82 +73,87 @@ export default function TimetablePageContent() {
         const tData = await tRes.json();
         setClasses(Array.isArray(cData) ? cData : []);
         setTeachers(Array.isArray(tData) ? tData : []);
-      } catch (err) { 
+      } catch (err) {
         // fetchWithAuth handles 401 redirects. We only log actual network errors here.
-        console.error('Error loading initial data:', err); 
+        console.error('Error loading initial data:', err);
       }
     })();
   }, []);
 
   useEffect(() => {
-    if (!selectedClass || viewMode !== 'class') return;
-    (async () => {
-      try {
-        const res = await fetchWithAuth(`${API_BASE_URL}/sections?class_id=${selectedClass}`);
-        const data = await res.json();
-        setSectionsByClass((prev) => ({ ...prev, [selectedClass]: data.sections || [] }));
-        setSelectedSection('');
-        setTimetable(null);
-      } catch (err) {
-        console.error('Error fetching sections:', err);
-      }
-    })();
-  }, [selectedClass, viewMode]);
-
-  useEffect(() => {
     if (viewMode === 'class') {
-      if (!selectedClass || !selectedSection) { setTimetable(null); setAssignments([]); return; }
+      if (!selectedClass || !selectedSection || !selectedClassId) {
+        setTimetable(null);
+        setAssignments([]);
+        return;
+      }
       (async () => {
-        setLoading(true); setHasUnsavedChanges(false);
+        setLoading(true);
+        setHasUnsavedChanges(false);
         try {
           const [ttRes, asRes] = await Promise.all([
-            fetchWithAuth(`${API_BASE_URL}/timetable?class_id=${selectedClass}&section=${selectedSection}&academic_year=${DEFAULT_YEAR}`),
-            fetchWithAuth(`${API_BASE_URL}/timetable/teacher-assignments?class_id=${selectedClass}&section=${selectedSection}`),
+            fetchWithAuth(`${API_BASE_URL}/timetable?class_id=${selectedClassId}&section=${selectedSection}&academic_year=${encodeURIComponent(selectedAcademicYear)}`),
+            fetchWithAuth(`${API_BASE_URL}/timetable/teacher-assignments?class_id=${selectedClassId}&section=${selectedSection}`),
           ]);
           const ttData = await ttRes.json();
           const asData = await asRes.json();
-          
+
           if (!ttRes.ok) throw new Error(ttData?.error || 'Failed to load timetable');
-          
+
           setTimetable(ttData);
           setAssignments(Array.isArray(asData.assignments) ? asData.assignments : []);
-        } catch (err) { 
-          // If it's a 401, fetchWithAuth already triggered a redirect. 
+        } catch (err) {
+          // If it's a 401, fetchWithAuth already triggered a redirect.
           // Only show alert if it's an actual data error.
           if (err.message !== 'Unauthorized') {
-            showAlert(err.message, 'error', 'Load Failed'); 
+            showAlert(err.message, 'error', 'Load Failed');
           }
-        } finally { setLoading(false); }
+        } finally {
+          setLoading(false);
+        }
       })();
     } else {
-      if (!selectedTeacher) { setTimetable(null); return; }
+      if (!selectedTeacher) {
+        setTimetable(null);
+        return;
+      }
       (async () => {
         setLoading(true);
         try {
           const res = await fetchWithAuth(`${API_BASE_URL}/timetable/teacher?teacher_id=${selectedTeacher}&academic_year=${DEFAULT_YEAR}`);
           const data = await res.json();
-          
+
           if (!res.ok) throw new Error(data?.error || 'Failed to load teacher');
-          
-          const days = [1,2,3,4,5,6].map(dow => ({
+
+          const days = [1, 2, 3, 4, 5, 6].map(dow => ({
             day_of_week: dow,
-            day_name: DAYS[dow-1],
+            day_name: DAYS[dow - 1],
             slots: (data.slots || []).filter(s => s.day_of_week === dow).map(s => ({
-              period_no: s.period_no, subject_name: s.subject_name, activity_type: s.activity_type,
-              teacher_id: data.teacher_id, teacher_name: null, class_name: s.class_name, section: s.section
+              period_no: s.period_no,
+              subject_name: s.subject_name,
+              activity_type: s.activity_type,
+              teacher_id: data.teacher_id,
+              teacher_name: null,
+              class_name: s.class_name,
+              section: s.section
             }))
           }));
           setTimetable({ academic_year: data.academic_year, periods: data.periods, days });
-        } catch (err) { 
+        } catch (err) {
           if (err.message !== 'Unauthorized') {
             showAlert(err.message || 'Could not load this teacher timetable.', 'error', 'Load Failed');
           }
-        } finally { setLoading(false); }
+        } finally {
+          setLoading(false);
+        }
       })();
     }
-  }, [viewMode, selectedClass, selectedSection, selectedTeacher]);
+  }, [viewMode, selectedClass, selectedSection, selectedTeacher, selectedClassId, selectedAcademicYear]);
 
-  const handleGridChange = (newTimetable) => { setTimetable(newTimetable); setHasUnsavedChanges(true); };
+  const handleGridChange = (newTimetable) => {
+    setTimetable(newTimetable);
+    setHasUnsavedChanges(true);
+  };
 
   const handleSave = async () => {
     if (!timetable) return;
@@ -173,8 +200,11 @@ export default function TimetablePageContent() {
       for (const slot of day.slots) {
         if (slot.subject_name && slot.teacher_id) {
           slots.push({
-            day_of_week: day.day_of_week, period_no: slot.period_no,
-            subject_name: slot.subject_name, teacher_id: slot.teacher_id, activity_type: slot.activity_type || null,
+            day_of_week: day.day_of_week,
+            period_no: slot.period_no,
+            subject_name: slot.subject_name,
+            teacher_id: slot.teacher_id,
+            activity_type: slot.activity_type || null,
           });
         }
       }
@@ -183,8 +213,14 @@ export default function TimetablePageContent() {
     setSaving(true);
     try {
       const response = await fetchWithAuth(`${API_BASE_URL}/timetable`, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ academic_year: timetable.academic_year, class_id: timetable.class_id, section: timetable.section, slots }),
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          academic_year: timetable.academic_year,
+          class_id: timetable.class_id,
+          section: timetable.section,
+          slots
+        }),
       });
       const data = await response.json();
       if (response.ok) {
@@ -195,21 +231,23 @@ export default function TimetablePageContent() {
       } else {
         showAlert(data.error || 'Failed to save.', 'error', 'Save Failed');
       }
-    } catch (err) { 
+    } catch (err) {
       if (err.message !== 'Unauthorized') {
         const clash = err.status === 409;
         showAlert(err.message || 'Could not save the timetable.', clash ? 'warning' : 'error', clash ? 'Teacher Period Clash' : 'Save Failed');
       }
-    } finally { setSaving(false); }
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleExport = async () => {
-    if (!timetable) return; 
+    if (!timetable) return;
     try {
       const XLSX = await import('xlsx');
       const rows = [['Period', ...DAYS]];
       for (const p of timetable.periods) {
-        if (!p.is_teaching) continue; 
+        if (!p.is_teaching) continue;
         const row = [`${p.label} (${p.start_time})`];
         for (let i = 1; i <= 6; i++) {
           const day = timetable.days.find(d => d.day_of_week === i);
@@ -217,16 +255,20 @@ export default function TimetablePageContent() {
           if (slot) {
             const teacher = assignments.find(a => a.teacher_id === slot.teacher_id)?.teacher_name || slot.teacher_id;
             row.push(`${slot.subject_name} (${teacher})`);
-          } else { row.push(''); }
+          } else {
+            row.push('');
+          }
         }
         rows.push(row);
       }
       const worksheet = XLSX.utils.aoa_to_sheet(rows);
       const workbook = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(workbook, worksheet, 'Timetable');
-      const className = classes.find(c => String(c.class_id) === String(selectedClass))?.class_name || selectedClass;
+      const className = formatClassName(selectedClass || 'Class');
       XLSX.writeFile(workbook, `Timetable_${className}_${selectedSection}.xlsx`);
-    } catch (err) { showAlert('Export failed.', 'error'); }
+    } catch (err) {
+      showAlert('Export failed.', 'error');
+    }
   };
 
   const handleImport = async (e) => {
@@ -335,54 +377,51 @@ export default function TimetablePageContent() {
         flaggedCount ? 'warning' : 'success',
         flaggedCount ? 'Review Imported Timetable' : 'Import Successful'
       );
-    } catch (err) { showAlert(err.message || 'Import failed.', 'error'); }
+    } catch (err) {
+      showAlert(err.message || 'Import failed.', 'error');
+    }
   };
 
   const handlePeriodChange = async (action, data) => {
     try {
       if (action === 'add') {
         await fetchWithAuth(`${API_BASE_URL}/timetable/periods`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ academic_year: DEFAULT_YEAR, period_label: data.label, start_time: data.start_time, end_time: data.end_time }),
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            academic_year: selectedAcademicYear,
+            period_label: data.label,
+            start_time: data.start_time,
+            end_time: data.end_time
+          }),
         });
       } else if (action === 'delete') {
         await fetchWithAuth(`${API_BASE_URL}/timetable/periods?period_id=${encodeURIComponent(data.periodId)}`, { method: 'DELETE' });
       }
-      
-      if (selectedClass && selectedSection) {
-        const refreshRes = await fetchWithAuth(`${API_BASE_URL}/timetable?class_id=${selectedClass}&section=${selectedSection}&academic_year=${DEFAULT_YEAR}`);
+
+      if (selectedClassId && selectedSection) {
+        const refreshRes = await fetchWithAuth(`${API_BASE_URL}/timetable?class_id=${selectedClassId}&section=${selectedSection}&academic_year=${encodeURIComponent(selectedAcademicYear)}`);
         setTimetable(await refreshRes.json());
         setHasUnsavedChanges(false);
       }
       showAlert(`Period ${action === 'add' ? 'added' : 'deleted'} successfully.`, 'success', 'Success');
-    } catch (err) { 
+    } catch (err) {
       if (err.message !== 'Unauthorized') showAlert(err.message || 'Could not update the period.', 'error', 'Period Update Failed');
     }
   };
 
   const openBulkAssignment = async () => {
     try {
-      const classItems = Array.from(new Map(classes.flatMap((item) => {
-        const ids = Array.isArray(item.class_ids) ? item.class_ids : [item.class_id];
-        return ids.filter(Boolean).map((classId) => [
-          String(classId),
-          { class_id: Number(classId), class_name: item.class_name },
-        ]);
-      })).values());
-      const [sectionsPerClass, subjectResponse] = await Promise.all([
-        Promise.all(classItems.map(async (classItem) => {
-          const response = await fetchWithAuth(`${API_BASE_URL}/sections?class_id=${classItem.class_id}`);
-          const data = await response.json();
-          return (data.sections || []).map((section) => ({
-            class_id: classItem.class_id,
-            class_name: formatClassName(classItem.class_name),
-            section,
-          }));
-        })),
-        fetchWithAuth(`${API_BASE_URL}/subjects`),
-      ]);
+      const classItems = classRows
+        .filter((row) => row.class_id && row.class_name && row.section_name)
+        .map((row) => ({
+          class_id: Number(row.class_id),
+          class_name: formatClassName(row.class_name),
+          section: row.section_name,
+        }));
+      const subjectResponse = await fetchWithAuth(`${API_BASE_URL}/subjects`);
       const subjectRows = await subjectResponse.json();
-      setBulkClassSections(sectionsPerClass.flat());
+      setBulkClassSections(classItems);
       setBulkSubjects(Array.isArray(subjectRows) ? subjectRows.filter((row) => row.subject_name) : []);
       setBulkModalOpen(true);
     } catch (err) {
@@ -401,12 +440,12 @@ export default function TimetablePageContent() {
       const result = await response.json();
       setBulkModalOpen(false);
 
-      if (selectedClass && selectedSection && payload.assignments.some(
-        (item) => String(item.class_id) === String(selectedClass) && item.section === selectedSection
+      if (selectedClassId && selectedSection && payload.assignments.some(
+        (item) => String(item.class_id) === String(selectedClassId) && item.section === selectedSection
       )) {
         try {
           const assignmentsResponse = await fetchWithAuth(
-            `${API_BASE_URL}/timetable/teacher-assignments?class_id=${selectedClass}&section=${selectedSection}`
+            `${API_BASE_URL}/timetable/teacher-assignments?class_id=${selectedClassId}&section=${selectedSection}`
           );
           const assignmentData = await assignmentsResponse.json();
           setAssignments(assignmentData.assignments || []);
@@ -432,8 +471,6 @@ export default function TimetablePageContent() {
     }
   };
 
-  const availableSections = sectionsByClass[selectedClass] || [];
-
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 p-3 sm:p-6">
       <div className="max-w-7xl mx-auto">
@@ -453,15 +490,15 @@ export default function TimetablePageContent() {
         <div className="flex flex-col sm:flex-row gap-3 mb-4">
           {viewMode === 'class' ? (
             <>
-              <select value={selectedClass} onChange={(e) => setSelectedClass(e.target.value)} className="px-4 py-2.5 bg-white/10 border border-white/20 rounded-xl text-white text-sm focus:outline-none focus:border-white/40">
+              <select value={selectedClass} onChange={(e) => { setSelectedClass(e.target.value); setSelectedSection(''); }} className="px-4 py-2.5 bg-white/10 border border-white/20 rounded-xl text-white text-sm focus:outline-none focus:border-white/40">
                 <option value="" style={{ color: '#111827' }}>Select Class</option>
-                {classes.map((c) => <option key={c.class_id} value={c.class_id} style={{ color: '#111827' }}>{formatClassName(c.class_name)}</option>)}
+                {classNames.map((className) => <option key={className} value={className} style={{ color: '#111827' }}>{formatClassName(className)}</option>)}
               </select>
               <select value={selectedSection} onChange={(e) => setSelectedSection(e.target.value)} disabled={!selectedClass || availableSections.length === 0} className="px-4 py-2.5 bg-white/10 border border-white/20 rounded-xl text-white text-sm focus:outline-none focus:border-white/40 disabled:opacity-40">
                 <option value="" style={{ color: '#111827' }}>{!selectedClass ? 'Select class first' : availableSections.length === 0 ? 'No sections' : 'Select Section'}</option>
                 {availableSections.map((s) => <option key={s} value={s} style={{ color: '#111827' }}>{s}</option>)}
               </select>
-              
+
               {selectedClass && selectedSection && (
                 <div className="flex flex-wrap items-center gap-2 ml-auto">
                   {hasUnsavedChanges && <span className="text-xs text-yellow-400 flex items-center gap-1"><AlertCircle size={14} /> Unsaved</span>}

@@ -68,9 +68,11 @@ function SchoolMark({ name, logo, className }: { name: string; logo: string | nu
 export default function AdminLayoutClient({
   children,
   tenant,
+  adminName,
 }: {
   children: React.ReactNode;
   tenant: { name: string; logo: string | null };
+  adminName: string;
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -249,11 +251,17 @@ const confirmLogout = async () => {
                 <div className="min-w-0">
                   <h2 className="text-lg sm:text-xl lg:text-2xl font-bold text-white flex items-center gap-2 truncate">
                     <span>👋</span>
-                    <span className="truncate">Welcome, Admin!</span>
+                   <span className="truncate">
+  Welcome, {adminName}!
+</span>
                   </h2>
-                  <p className="text-white/50 text-xs sm:text-sm mt-0.5 hidden sm:block">
-                    Here's what's happening with {tenant.name} today
-                  </p>
+                <p className="text-white/60 text-xs sm:text-sm mt-1 hidden sm:block">
+  Records, Timetables &amp; Notifications — streamlined effortlessly across your school.
+</p>
+
+<p className="text-cyan-300/80 text-xs mt-1">
+  ✨ Powered by SWAIS AI
+</p>
                 </div>
               </div>
 
