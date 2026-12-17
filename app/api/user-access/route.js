@@ -167,23 +167,24 @@ export async function POST(request) {
       );
     }
 
-    const duplicate = await sql`
-      SELECT user_id
-      FROM public.users_masters
-      WHERE tenant_id = ${auth.tenantId}
-        AND (
-          (
-            ${Boolean(email)}
-            AND LOWER(COALESCE(email_id, '')) = ${email}
-          )
-          OR (
-            ${Boolean(mobile)}
-            AND COALESCE(mobile_no, '') = ${mobile}
-          )
-          OR LOWER(COALESCE(login_id, '')) = ${loginId.toLowerCase()}
-        )
-      LIMIT 1
-    `;
+ const duplicate = await sql`
+  SELECT u.user_id
+  FROM public.users_masters u
+  WHERE u.tenant_id = ${auth.tenantId}
+    AND u.role_id = ${selectedRole[0].role_id}
+    AND (
+      (
+        ${Boolean(email)}
+        AND LOWER(COALESCE(u.email_id, '')) = ${email}
+      )
+      OR (
+        ${Boolean(mobile)}
+        AND COALESCE(u.mobile_no, '') = ${mobile}
+      )
+      OR LOWER(COALESCE(u.login_id, '')) = ${loginId.toLowerCase()}
+    )
+  LIMIT 1
+`;
 
     if (duplicate.length > 0) {
       return NextResponse.json(
@@ -323,25 +324,25 @@ export async function PATCH(request) {
           { status: 400 }
         );
       }
-
-      const duplicate = await sql`
-        SELECT user_id
-        FROM public.users_masters
-        WHERE tenant_id = ${auth.tenantId}
-          AND user_id <> ${userId}
-          AND (
-            (
-              ${Boolean(email)}
-              AND LOWER(COALESCE(email_id, '')) = ${email}
-            )
-            OR (
-              ${Boolean(mobile)}
-              AND COALESCE(mobile_no, '') = ${mobile}
-            )
-            OR LOWER(COALESCE(login_id, '')) = ${loginId.toLowerCase()}
-          )
-        LIMIT 1
-      `;
+const duplicate = await sql`
+  SELECT u.user_id
+  FROM public.users_masters u
+  WHERE u.tenant_id = ${auth.tenantId}
+    AND u.role_id = ${selectedRole[0].role_id}
+    AND u.user_id <> ${userId}
+    AND (
+      (
+        ${Boolean(email)}
+        AND LOWER(COALESCE(u.email_id, '')) = ${email}
+      )
+      OR (
+        ${Boolean(mobile)}
+        AND COALESCE(u.mobile_no, '') = ${mobile}
+      )
+      OR LOWER(COALESCE(u.login_id, '')) = ${loginId.toLowerCase()}
+    )
+  LIMIT 1
+`;
 
       if (duplicate.length > 0) {
         return NextResponse.json(

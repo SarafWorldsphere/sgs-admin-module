@@ -102,7 +102,7 @@ export async function POST(request) {
       WHERE class_id = ${body.class_id}
         AND class_name = ${body.class_name}
         AND section_name = ${body.section}
-        AND tenant_id = ${auth.tenantId}
+        AND tenant_id = ${auth.user.tenant_id}
         AND record_status = 'Active'
       LIMIT 1
     `;
@@ -179,13 +179,36 @@ export async function PUT(request) {
     }
 
    // Full Update
+   const requiredFields = [
+  'admission_no',
+  'full_name',
+  'class_id',
+  'class_name',
+  'section',
+];
+
+const missingFields = requiredFields.filter(
+  (field) =>
+    body[field] === undefined ||
+    body[field] === null ||
+    body[field] === ''
+);
+
+if (missingFields.length > 0) {
+  console.error('Student update missing fields:', missingFields);
+
+  return NextResponse.json(
+    { error: `Missing required fields: ${missingFields.join(', ')}` },
+    { status: 400 }
+  );
+}
 const classRows = await sql`
   SELECT class_id, class_name, section_name
   FROM class_master
   WHERE class_id = ${body.class_id}
     AND class_name = ${body.class_name}
     AND section_name = ${body.section}
-    AND tenant_id = ${auth.tenantId}
+    AND tenant_id = ${auth.user.tenant_id}
     AND record_status = 'Active'
   LIMIT 1
 `;
