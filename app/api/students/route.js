@@ -62,7 +62,7 @@ export async function GET(request) {
         s.guardian_email,
         s.record_status, 
         s.is_active,
-        c.class_name
+       COALESCE(s.class_name, c.class_name) AS class_name
       FROM student_master s
       LEFT JOIN class_master c ON c.class_id = s.class_id AND c.tenant_id = s.tenant_id
       WHERE s.record_status IS NOT NULL
@@ -95,22 +95,56 @@ export async function POST(request) {
 
   try {
     const body = await request.json();
-    
+
+    const classRows = await sql`
+      SELECT class_id, class_name, section_name
+      FROM class_master
+      WHERE class_id = ${body.class_id}
+        AND class_name = ${body.class_name}
+        AND section_name = ${body.section}
+        AND tenant_id = ${auth.tenantId}
+        AND record_status = 'Active'
+      LIMIT 1
+    `;
+
+    if (!classRows.length) {
+      return NextResponse.json(
+        { error: 'Selected class and section combination is invalid.' },
+        { status: 400 }
+      );
+    }
+
+    const selectedClass = classRows[0];
+
     const studentResult = await sql`
       INSERT INTO student_master (
-        admission_no, full_name, class_id, section, roll_no, 
-        student_phone, student_email, 
+        admission_no, full_name, class_id, class_name, section, roll_no,
+        student_phone, student_email,
         guardian_name, guardian_phone, guardian_email,
         record_status, is_active
       ) VALUES (
-        ${body.admission_no}, ${body.full_name}, ${body.class_id}, ${body.section}, ${body.roll_no},
-        ${body.student_phone || null}, ${body.student_email || null}, 
-        ${body.parent1_name || null}, ${body.parent1_phone || null}, ${body.parent1_email || null},
-        'Active', true
-      ) RETURNING student_id
+        ${body.admission_no},
+        ${body.full_name},
+        ${selectedClass.class_id},
+        ${selectedClass.class_name},
+        ${selectedClass.section_name},
+        ${body.roll_no || null},
+        ${body.student_phone || null},
+        ${body.student_email || null},
+        ${body.parent1_name || null},
+        ${body.parent1_phone || null},
+        ${body.parent1_email || null},
+        'Active',
+        true
+      )
+      RETURNING student_id
     `;
-    
-    return NextResponse.json({ success: true, message: "Student added successfully", id: studentResult[0].student_id });
+
+    return NextResponse.json({
+      success: true,
+      message: 'Student added successfully',
+      id: studentResult[0].student_id
+    });
   } catch (error) {
     console.error('🔥 Error adding student:', error.message);
     return NextResponse.json({ error: friendlyDbError(error) }, { status: 500 });
@@ -144,20 +178,42 @@ export async function PUT(request) {
       return NextResponse.json({ success: true, student: result[0] });
     }
 
-    // Full Update
-    const result = await sql`
-      UPDATE student_master SET
-        full_name = ${body.full_name},
-        class_id = ${body.class_id || null},
-        section = ${body.section || null},
-        roll_no = ${body.roll_no || null},
-        student_phone = ${body.student_phone ? normalizePhone(body.student_phone) : null},
-        student_email = ${body.student_email || null},
-        guardian_name = ${body.parent1_name || null},
-        guardian_phone = ${body.parent1_phone ? normalizePhone(body.parent1_phone) : null},
-        guardian_email = ${body.parent1_email || null}
-      WHERE admission_no = ${admission_no} RETURNING student_id
-    `;
+   // Full Update
+const classRows = await sql`
+  SELECT class_id, class_name, section_name
+  FROM class_master
+  WHERE class_id = ${body.class_id}
+    AND class_name = ${body.class_name}
+    AND section_name = ${body.section}
+    AND tenant_id = ${auth.tenantId}
+    AND record_status = 'Active'
+  LIMIT 1
+`;
+
+if (!classRows.length) {
+  return NextResponse.json(
+    { error: 'Selected class and section combination is invalid.' },
+    { status: 400 }
+  );
+}
+
+const selectedClass = classRows[0];
+
+const result = await sql`
+  UPDATE student_master SET
+    full_name = ${body.full_name},
+    class_id = ${selectedClass.class_id},
+    class_name = ${selectedClass.class_name},
+    section = ${selectedClass.section_name},
+    roll_no = ${body.roll_no || null},
+    student_phone = ${body.student_phone ? normalizePhone(body.student_phone) : null},
+    student_email = ${body.student_email || null},
+    guardian_name = ${body.parent1_name || null},
+    guardian_phone = ${body.parent1_phone ? normalizePhone(body.parent1_phone) : null},
+    guardian_email = ${body.parent1_email || null}
+  WHERE admission_no = ${admission_no}
+  RETURNING student_id
+`;
 
     if (result.length === 0) return NextResponse.json({ error: 'Student not found' }, { status: 404 });
     return NextResponse.json({ success: true, message: "Student updated successfully" });

@@ -23,7 +23,6 @@ type Role = {
 type UserRow = {
   user_id: number;
   full_name: string;
-  username: string | null;
   login_id: string;
   email_id: string | null;
   mobile_no: string | null;
@@ -34,7 +33,6 @@ type UserRow = {
 
 type UserForm = {
   full_name: string;
-  username: string;
   email_id: string;
   mobile_no: string;
   role_id: string;
@@ -44,7 +42,6 @@ const API_URL = '/admin/api/user-access';
 
 const EMPTY_FORM: UserForm = {
   full_name: '',
-  username: '',
   email_id: '',
   mobile_no: '',
   role_id: '',
@@ -99,7 +96,6 @@ export default function UserAccessPage() {
     return users.filter((user) => {
       const matchesSearch = [
         user.full_name,
-        user.username,
         user.login_id,
         user.email_id,
         user.mobile_no,
@@ -145,8 +141,7 @@ export default function UserAccessPage() {
 
     setForm({
       full_name: user.full_name || '',
-      username: user.username || '',
-      email_id: user.email_id || user.login_id || '',
+      email_id: user.email_id || '',
       mobile_no: user.mobile_no || '',
       role_id: String(user.role_id),
     });
@@ -165,7 +160,7 @@ export default function UserAccessPage() {
     setMessage('');
 
     const fullName = form.full_name.trim();
-    const email = form.email_id.trim();
+    const email = form.email_id.trim().toLowerCase();
     const mobile = form.mobile_no.trim();
 
     if (!/^[A-Za-z ]+$/.test(fullName)) {
@@ -173,12 +168,17 @@ export default function UserAccessPage() {
       return;
     }
 
-    if (!/^[A-Za-z0-9._%+-]+@gmail\.com$/i.test(email)) {
-      setError('Please enter a valid Gmail address ending with @gmail.com.');
+    if (!email && !mobile) {
+      setError('Please enter either Email or Mobile Number.');
       return;
     }
 
-    if (!/^[0-9]{10}$/.test(mobile)) {
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setError('Please enter a valid email address.');
+      return;
+    }
+
+    if (mobile && !/^[0-9]{10}$/.test(mobile)) {
       setError('Mobile number must contain exactly 10 digits.');
       return;
     }
@@ -194,11 +194,10 @@ export default function UserAccessPage() {
       const isEditing = Boolean(editingUser);
 
       const payload = {
-        ...form,
         full_name: fullName,
         email_id: email,
         mobile_no: mobile,
-        username: form.username.trim() || '',
+        role_id: form.role_id,
       };
 
       const response = await fetch(API_URL, {
@@ -286,7 +285,6 @@ export default function UserAccessPage() {
           fields: [
             { label: 'User ID', value: viewingUser.user_id },
             { label: 'Full Name', value: viewingUser.full_name },
-            { label: 'Username', value: viewingUser.username || '-' },
             { label: 'Login ID', value: viewingUser.login_id },
             { label: 'Email', value: viewingUser.email_id || '-' },
             { label: 'Mobile Number', value: viewingUser.mobile_no || '-' },
@@ -402,7 +400,7 @@ export default function UserAccessPage() {
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by name, username, email or ID..."
+              placeholder="Search by name, email, mobile or ID..."
               className="w-full rounded-xl border border-white/10 bg-slate-900/60 py-3 pl-10 pr-4 text-sm text-white outline-none placeholder:text-white/40 focus:border-blue-400"
             />
           </div>
@@ -458,14 +456,14 @@ export default function UserAccessPage() {
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-left">
+            <table className="w-full min-w-[700px] text-left">
               <thead className="bg-white/10">
                 <tr>
                   {[
                     'User ID',
                     'Name',
-                    'Username',
                     'Email',
+                    'Mobile Number',
                     'Role',
                     'Status',
                     'Actions',
@@ -508,11 +506,11 @@ export default function UserAccessPage() {
                       </td>
 
                       <td className="px-4 py-4 text-sm text-white/70">
-                        {user.username || '-'}
+                        {user.email_id || '-'}
                       </td>
 
                       <td className="px-4 py-4 text-sm text-white/70">
-                        {user.email_id || '-'}
+                        {user.mobile_no || '-'}
                       </td>
 
                       <td className="px-4 py-4 text-sm text-white/70">
@@ -608,20 +606,9 @@ export default function UserAccessPage() {
                 />
 
                 <FormField
-                  label="Username"
-                  value={form.username}
-                  disabled
-                  placeholder="Disabled"
-                  onChange={(value) =>
-                    setForm({ ...form, username: value })
-                  }
-                />
-
-                <FormField
                   label="Email"
                   type="email"
                   value={form.email_id}
-                  required
                   placeholder="example@gmail.com"
                   onChange={(value) =>
                     setForm({ ...form, email_id: value })
@@ -631,7 +618,6 @@ export default function UserAccessPage() {
                 <FormField
                   label="Mobile Number"
                   value={form.mobile_no}
-                  required
                   placeholder="10 digit mobile number"
                   maxLength={10}
                   onChange={(value) =>
@@ -642,6 +628,10 @@ export default function UserAccessPage() {
                   }
                 />
               </div>
+
+              <p className="text-xs text-white/50">
+                Email or Mobile Number: enter at least one.
+              </p>
 
               <div>
                 <label className="mb-2 block text-sm font-medium text-white/80">
@@ -721,7 +711,6 @@ function FormField({
   required = false,
   placeholder = '',
   maxLength,
-  disabled = false,
 }: {
   label: string;
   value: string;
@@ -730,7 +719,6 @@ function FormField({
   required?: boolean;
   placeholder?: string;
   maxLength?: number;
-  disabled?: boolean;
 }) {
   return (
     <div>
@@ -742,12 +730,11 @@ function FormField({
       <input
         type={type}
         required={required}
-        disabled={disabled}
         value={value}
         maxLength={maxLength}
         placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
-        className={`w-full rounded-xl border border-white/10 bg-slate-900 px-4 py-3 text-sm text-white outline-none placeholder:text-white/30 focus:border-blue-400 ${disabled ? 'cursor-not-allowed opacity-50' : ''}`}
+        className="w-full rounded-xl border border-white/10 bg-slate-900 px-4 py-3 text-sm text-white outline-none placeholder:text-white/30 focus:border-blue-400"
       />
     </div>
   );
