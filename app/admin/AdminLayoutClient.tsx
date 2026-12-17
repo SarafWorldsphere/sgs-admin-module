@@ -72,17 +72,45 @@ export default function AdminLayoutClient({
 }: {
   children: React.ReactNode;
   tenant: { name: string; logo: string | null };
-  adminName: string;
+  adminName?: string;
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const pathname = usePathname();
   const router = useRouter();
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [displayName, setDisplayName] = useState(adminName || 'Admin');
 
   useEffect(() => {
     setMobileSidebarOpen(false);
   }, [pathname]);
+  useEffect(() => {
+  const token = sessionStorage.getItem('admin_token');
+  if (!token) return;
+
+  try {
+    const base64 = token.split('.')[1]
+      .replace(/-/g, '+')
+      .replace(/_/g, '/');
+
+    const padded = base64.padEnd(
+      Math.ceil(base64.length / 4) * 4,
+      '='
+    );
+
+    const payload = JSON.parse(
+      new TextDecoder().decode(
+        Uint8Array.from(atob(padded), c => c.charCodeAt(0))
+      )
+    );
+
+    if (typeof payload.name === 'string' && payload.name.trim()) {
+      setDisplayName(payload.name.trim());
+    }
+  } catch (error) {
+    console.error('Unable to read admin name:', error);
+  }
+}, []);
 
   const handleLogout = () => {
     setShowLogoutConfirm(true);
@@ -252,7 +280,7 @@ const confirmLogout = async () => {
                   <h2 className="text-lg sm:text-xl lg:text-2xl font-bold text-white flex items-center gap-2 truncate">
                     <span>👋</span>
                    <span className="truncate">
-  Welcome, {adminName}!
+Welcome, {displayName}!
 </span>
                   </h2>
                 <p className="text-white/60 text-xs sm:text-sm mt-1 hidden sm:block">
