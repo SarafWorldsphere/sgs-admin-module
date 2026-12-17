@@ -1,10 +1,10 @@
-﻿
+
 import { NextResponse } from 'next/server';
 import { sql } from '../../../lib/db';
 import { verifyAdminToken } from '../../../lib/auth-verify';
 
 // ============================================================================
-// GET â€” Fetch notices and parents
+// GET — Fetch notices and parents
 // ============================================================================
 
 export async function GET(request) {
@@ -22,7 +22,6 @@ export async function GET(request) {
       const parents = await sql`
         SELECT parent_id, full_name, email, phone
         FROM parent_master
-        WHERE record_status IS DISTINCT FROM 'Deleted'
         ORDER BY full_name ASC
       `;
 
@@ -59,7 +58,7 @@ export async function GET(request) {
 }
 
 // ============================================================================
-// POST â€” Create or update notice
+// POST — Create or update notice
 // ============================================================================
 
 export async function POST(request) {
@@ -94,7 +93,7 @@ export async function POST(request) {
       );
     }
 
-    // India date validation â€” today and future dates only
+    // India date validation — today and future dates only
     const todayParts = new Intl.DateTimeFormat('en-GB', {
       timeZone: 'Asia/Kolkata',
       year: 'numeric',
@@ -155,7 +154,7 @@ export async function POST(request) {
         );
       }
 
-      // Student â€” individual
+      // Student — individual
       if (
         recipientRole === 'student' &&
         targetType === 'individual' &&
@@ -167,7 +166,7 @@ export async function POST(request) {
         );
       }
 
-      // Student â€” class, section, selected
+      // Student — class, section, selected
       if (
         recipientRole === 'student' &&
         ['class', 'section', 'selected'].includes(targetType) &&
@@ -179,7 +178,7 @@ export async function POST(request) {
         );
       }
 
-      // Student â€” section
+      // Student — section
       if (
         recipientRole === 'student' &&
         targetType === 'section' &&
@@ -191,7 +190,7 @@ export async function POST(request) {
         );
       }
 
-      // Student â€” selected students
+      // Student — selected students
       if (
         recipientRole === 'student' &&
         targetType === 'selected' &&
@@ -206,7 +205,7 @@ export async function POST(request) {
         );
       }
 
-      // Teacher â€” individual
+      // Teacher — individual
       if (
         recipientRole === 'teacher' &&
         targetType === 'individual' &&
@@ -218,19 +217,10 @@ export async function POST(request) {
         );
       }
 
-      // Teacher â€” class teacher
-      if (
-        recipientRole === 'teacher' &&
-        targetType === 'class_teacher' &&
-        !targetDetails.class_id
-      ) {
-        return NextResponse.json(
-          { error: 'Please select a class' },
-          { status: 400 }
-        );
-      }
+      // Teacher — class teacher
 
-      // Teacher â€” subject
+
+      // Teacher — subject
       if (
         recipientRole === 'teacher' &&
         targetType === 'subject' &&
@@ -242,7 +232,7 @@ export async function POST(request) {
         );
       }
 
-      // Parent â€” individual
+      // Parent — individual
       if (
         recipientRole === 'parent' &&
         targetType === 'individual'
@@ -274,7 +264,7 @@ export async function POST(request) {
         };
       }
 
-      // Parent â€” linked to a student
+      // Parent — linked to a student
       if (
         recipientRole === 'parent' &&
         targetType === 'student_parent'
@@ -307,7 +297,6 @@ export async function POST(request) {
           INNER JOIN parent_master pm
             ON pm.parent_id = psm.parent_id
           WHERE psm.student_id = ${studentRows[0].student_id}
-            AND pm.record_status IS DISTINCT FROM 'Deleted'
           ORDER BY pm.parent_id
         `;
 
@@ -421,7 +410,7 @@ export async function POST(request) {
 }
 
 // ============================================================================
-// PUT â€” Activate / Deactivate notice
+// PUT — Activate / Deactivate notice
 // ============================================================================
 
 export async function PUT(request) {
@@ -474,7 +463,7 @@ export async function PUT(request) {
 }
 
 // ============================================================================
-// DELETE â€” Soft delete notice
+// DELETE — Soft delete notice
 // ============================================================================
 
 export async function DELETE(request) {

@@ -26,12 +26,17 @@ function authorize(request) {
   const tenantId = String(user.tenant_id || '').trim();
 
   if (!ADMIN_ROLES.includes(role)) {
-    return { error: 'Only Admin can manage Admin / HM users', status: 403 };
+    return {
+      error: 'Only Admin can manage Admin / HM users',
+      status: 403,
+    };
   }
 
-  // The SSO token issued by this application carries tenant_id.
   if (!tenantId) {
-    return { error: 'Tenant information missing from login token', status: 403 };
+    return {
+      error: 'Tenant information missing from login token',
+      status: 403,
+    };
   }
 
   return { user, tenantId };
@@ -41,7 +46,7 @@ function validEmail(email) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
-// GET: Fetch Admin / Headmaster roles and users for the current tenant.
+// GET: Fetch Admin / Headmaster roles and users.
 export async function GET(request) {
   const auth = authorize(request);
 
@@ -70,7 +75,6 @@ export async function GET(request) {
       SELECT
         u.user_id,
         u.full_name,
-        u.username,
         u.login_id,
         u.email_id,
         u.mobile_no,
@@ -103,7 +107,7 @@ export async function GET(request) {
   }
 }
 
-// POST: Create an Admin / Headmaster user.
+// POST: Create Admin / Headmaster user.
 export async function POST(request) {
   const auth = authorize(request);
 
@@ -118,24 +122,29 @@ export async function POST(request) {
     const body = await request.json();
 
     const fullName = String(body.full_name || '').trim();
-    const username = String(body.username || '').trim();
     const email = String(body.email_id || '').trim().toLowerCase();
     const mobile = String(body.mobile_no || '').trim();
     const roleId = String(body.role_id || '').trim();
 
-    if (!fullName || !username || !email || !roleId) {
+    if (!fullName || !roleId || (!email && !mobile)) {
       return NextResponse.json(
-        { error: 'Name, Username, Email and Role are required' },
+        {
+          error: 'Name, Role and either Email or Phone Number are required',
+        },
         { status: 400 }
       );
     }
 
-    if (!validEmail(email)) {
+    if (email && !validEmail(email)) {
       return NextResponse.json(
         { error: 'Enter a valid email address' },
         { status: 400 }
       );
     }
+
+    // Email is preferred as login ID when both are provided.
+    // If email is absent, phone number becomes login ID.
+    const loginId = email || mobile;
 
     const selectedRole = await sql`
       SELECT role_id, role_name
@@ -158,27 +167,33 @@ export async function POST(request) {
       );
     }
 
-    const duplicate = await sql`
-      SELECT user_id
-      FROM public.users_masters
-      WHERE tenant_id = ${auth.tenantId}
-        AND (
-          LOWER(COALESCE(email_id, '')) = ${email}
-          OR LOWER(COALESCE(login_id, '')) = ${email}
-          OR LOWER(COALESCE(username, '')) = ${username.toLowerCase()}
-        )
-      LIMIT 1
-    `;
+ const duplicate = await sql`
+  SELECT u.user_id
+  FROM public.users_masters u
+  WHERE u.tenant_id = ${auth.tenantId}
+    AND u.role_id = ${selectedRole[0].role_id}
+    AND (
+      (
+        ${Boolean(email)}
+        AND LOWER(COALESCE(u.email_id, '')) = ${email}
+      )
+      OR (
+        ${Boolean(mobile)}
+        AND COALESCE(u.mobile_no, '') = ${mobile}
+      )
+      OR LOWER(COALESCE(u.login_id, '')) = ${loginId.toLowerCase()}
+    )
+  LIMIT 1
+`;
 
     if (duplicate.length > 0) {
       return NextResponse.json(
-        { error: 'Email or Username is already registered' },
+        { error: 'Email or Phone Number is already registered' },
         { status: 409 }
       );
     }
 
     // Generate a random password. Only its bcrypt hash is stored.
-    // Account authentication continues through the existing login/SSO flow.
     const generatedPassword = randomBytes(32).toString('hex');
     const passwordHash = await bcrypt.hash(generatedPassword, 12);
 
@@ -199,11 +214,11 @@ export async function POST(request) {
       )
       VALUES (
         ${auth.tenantId},
-        ${email},
-        ${username},
+        ${loginId},
+        NULL,
         ${passwordHash},
         ${fullName},
-        ${email},
+        ${email || null},
         ${mobile || null},
         ${selectedRole[0].role_id},
         ${selectedRole[0].role_name},
@@ -214,7 +229,6 @@ export async function POST(request) {
       RETURNING
         user_id,
         full_name,
-        username,
         login_id,
         email_id,
         mobile_no,
@@ -222,15 +236,17 @@ export async function POST(request) {
         is_active
     `;
 
-    return NextResponse.json({
-      success: true,
-      message: 'Admin / Headmaster user created successfully.',
-      user: {
-        ...created[0],
-        role_name: selectedRole[0].role_name,
+    return NextResponse.json(
+      {
+        success: true,
+        message: 'Admin / Headmaster user created successfully.',
+        user: {
+          ...created[0],
+          role_name: selectedRole[0].role_name,
+        },
       },
-    }, { status: 201 });
-
+      { status: 201 }
+    );
   } catch (error) {
     console.error('User access POST error:', error);
 
@@ -266,24 +282,27 @@ export async function PATCH(request) {
     // Edit user details.
     if (body.action === 'update_details') {
       const fullName = String(body.full_name || '').trim();
-      const username = String(body.username || '').trim();
       const email = String(body.email_id || '').trim().toLowerCase();
       const mobile = String(body.mobile_no || '').trim();
       const roleId = String(body.role_id || '').trim();
 
-      if (!fullName || !username || !email || !roleId) {
+      if (!fullName || !roleId || (!email && !mobile)) {
         return NextResponse.json(
-          { error: 'Name, Username, Email and Role are required' },
+          {
+            error: 'Name, Role and either Email or Phone Number are required',
+          },
           { status: 400 }
         );
       }
 
-      if (!validEmail(email)) {
+      if (email && !validEmail(email)) {
         return NextResponse.json(
           { error: 'Enter a valid email address' },
           { status: 400 }
         );
       }
+
+      const loginId = email || mobile;
 
       const selectedRole = await sql`
         SELECT role_id, role_name
@@ -305,23 +324,29 @@ export async function PATCH(request) {
           { status: 400 }
         );
       }
-
-      const duplicate = await sql`
-        SELECT user_id
-        FROM public.users_masters
-        WHERE tenant_id = ${auth.tenantId}
-          AND user_id <> ${userId}
-          AND (
-            LOWER(COALESCE(email_id, '')) = ${email}
-            OR LOWER(COALESCE(login_id, '')) = ${email}
-            OR LOWER(COALESCE(username, '')) = ${username.toLowerCase()}
-          )
-        LIMIT 1
-      `;
+const duplicate = await sql`
+  SELECT u.user_id
+  FROM public.users_masters u
+  WHERE u.tenant_id = ${auth.tenantId}
+    AND u.role_id = ${selectedRole[0].role_id}
+    AND u.user_id <> ${userId}
+    AND (
+      (
+        ${Boolean(email)}
+        AND LOWER(COALESCE(u.email_id, '')) = ${email}
+      )
+      OR (
+        ${Boolean(mobile)}
+        AND COALESCE(u.mobile_no, '') = ${mobile}
+      )
+      OR LOWER(COALESCE(u.login_id, '')) = ${loginId.toLowerCase()}
+    )
+  LIMIT 1
+`;
 
       if (duplicate.length > 0) {
         return NextResponse.json(
-          { error: 'Email or Username is already used by another user' },
+          { error: 'Email or Phone Number is already used by another user' },
           { status: 409 }
         );
       }
@@ -330,9 +355,8 @@ export async function PATCH(request) {
         UPDATE public.users_masters u
         SET
           full_name = ${fullName},
-          username = ${username},
-          login_id = ${email},
-          email_id = ${email},
+          login_id = ${loginId},
+          email_id = ${email || null},
           mobile_no = ${mobile || null},
           role_id = ${selectedRole[0].role_id},
           role = ${selectedRole[0].role_name},
@@ -354,7 +378,6 @@ export async function PATCH(request) {
         RETURNING
           user_id,
           full_name,
-          username,
           login_id,
           email_id,
           mobile_no,
@@ -425,7 +448,6 @@ export async function PATCH(request) {
       message: `User ${body.is_active ? 'activated' : 'deactivated'} successfully.`,
       user: updated[0],
     });
-
   } catch (error) {
     console.error('User access PATCH error:', error);
 

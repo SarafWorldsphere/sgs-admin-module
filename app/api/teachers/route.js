@@ -69,6 +69,52 @@ async function syncClassMap(tx, teacherId, classMap, academicYear) {
     }
   }
 
+  // Prevent two active class teachers for the same class + section + year.
+  const classTeacherPairs = new Map();
+  for (const want of desired.values()) {
+    if (!want.isClassTeacher) continue;
+    const pairKey = `${want.classId}::${want.section.trim().toLocaleLowerCase()}`;
+    classTeacherPairs.set(pairKey, want);
+  }
+
+  for (const want of classTeacherPairs.values()) {
+    const lockKey = `${want.classId}::${want.section.trim().toLocaleLowerCase()}::${year}`;
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
+
+    const conflicts = await tx`
+      SELECT
+        COALESCE(cm.class_name, 'Class ' || m.class_id::text) AS class_name,
+        m.section,
+        COALESCE(tm.full_name, 'another teacher') AS teacher_name
+      FROM public.teacher_class_subject_map m
+      LEFT JOIN public.class_master cm
+        ON cm.class_id = m.class_id
+       AND cm.academic_year = m.academic_year
+      LEFT JOIN public.teacher_master tm
+        ON tm.teacher_id::text = m.teacher_id::text
+      WHERE m.class_id = ${want.classId}
+        AND LOWER(TRIM(m.section)) = ${want.section.trim().toLocaleLowerCase()}
+        AND m.academic_year = ${year}
+        AND m.is_active = true
+        AND m.is_class_teacher = true
+        AND m.teacher_id::text <> ${String(teacherId)}
+        AND COALESCE(tm.is_active, true) = true
+      LIMIT 1
+    `;
+
+    if (conflicts.length) {
+      const conflict = conflicts[0];
+      const className = /class/i.test(conflict.class_name)
+        ? conflict.class_name
+        : `${conflict.class_name} Class`;
+      const error = new Error(
+        `${className} ? ${conflict.section} already has a class teacher: ${conflict.teacher_name}`
+      );
+      error.code = "CLASS_TEACHER_CONFLICT";
+      throw error;
+    }
+  }
+
   // Scoped to one academic year, and that is load-bearing.
   //
   // This replaces: anything of the teacher's not in the submitted set is
@@ -283,7 +329,7 @@ export async function POST(request) {
     return NextResponse.json({ success: true, teacher }, { status: 201 });
   } catch (error) {
     console.error('🔥 Error adding teacher:', error.message);
-    return NextResponse.json({ error: friendlyDbError(error) }, { status: 500 });
+    return NextResponse.json({ error: error.code === "CLASS_TEACHER_CONFLICT" ? error.message : friendlyDbError(error) }, { status: error.code === "CLASS_TEACHER_CONFLICT" ? 409 : 500 });
   }
 }
 
@@ -357,7 +403,7 @@ export async function PUT(request) {
     return NextResponse.json({ success: true, teacher });
   } catch (error) {
     console.error('🔥 Error updating teacher:', error.message);
-    return NextResponse.json({ error: friendlyDbError(error) }, { status: 500 });
+    return NextResponse.json({ error: error.code === "CLASS_TEACHER_CONFLICT" ? error.message : friendlyDbError(error) }, { status: error.code === "CLASS_TEACHER_CONFLICT" ? 409 : 500 });
   }
 }
 
@@ -384,6 +430,6 @@ export async function DELETE(request) {
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error('🔥 Error deleting teacher:', error.message);
-    return NextResponse.json({ error: friendlyDbError(error) }, { status: 500 });
+    return NextResponse.json({ error: error.code === "CLASS_TEACHER_CONFLICT" ? error.message : friendlyDbError(error) }, { status: error.code === "CLASS_TEACHER_CONFLICT" ? 409 : 500 });
   }
 }

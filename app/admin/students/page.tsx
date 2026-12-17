@@ -334,11 +334,7 @@ export default function StudentsPage() {
             <p className="text-white text-3xl sm:text-4xl font-bold">{stats.inactive}</p>
             <p className="text-white/60 text-xs sm:text-sm mt-2">Not currently enrolled</p>
           </div>
-          <div className="bg-gradient-to-r from-gray-500 to-gray-700 rounded-2xl p-4 sm:p-6">
-            <p className="text-white/80 text-sm">Deleted Students</p>
-            <p className="text-white text-3xl sm:text-4xl font-bold">{stats.deleted}</p>
-            <p className="text-white/60 text-xs sm:text-sm mt-2">Removed from system</p>
-          </div>
+      
         </div>
 
         <div className="flex flex-col sm:flex-row flex-wrap gap-3 sm:gap-4 mb-6">

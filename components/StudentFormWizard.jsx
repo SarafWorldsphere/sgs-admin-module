@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -26,6 +26,7 @@ const StudentFormWizard = ({ isOpen, onClose, onSuccess, editData, theme = 'dark
     admission_no: '',
     full_name: '',
     class_id: '',
+    class_name: '',
     section: '',
     roll_no: '',
     student_phone: '',
@@ -54,7 +55,7 @@ const StudentFormWizard = ({ isOpen, onClose, onSuccess, editData, theme = 'dark
 
   const fetchAvailableClasses = async () => {
     try {
-      const response = await fetch(`${API_BASE_URL}/classes`);
+     const response = await fetch(`${API_BASE_URL}/classes?view=management`);
       if (response.ok) {
         const data = await response.json();
         setAvailableClasses(Array.isArray(data) ? data : []);
@@ -67,7 +68,7 @@ const StudentFormWizard = ({ isOpen, onClose, onSuccess, editData, theme = 'dark
   useEffect(() => {
     if (isOpen && !editData) {
       setFormData({
-        admission_no: '', full_name: '', class_id: '', section: '', roll_no: '',
+        admission_no: '', full_name: '', class_id: '', class_name: '', section: '', roll_no: '',
         student_phone: '', student_email: '',
         parent1_name: '', parent1_phone: '', parent1_email: '',
         parent2_name: '', parent2_phone: '', parent2_email: '',
@@ -85,6 +86,7 @@ const StudentFormWizard = ({ isOpen, onClose, onSuccess, editData, theme = 'dark
         admission_no: editData.admission_no || '',
         full_name: editData.full_name || '',
         class_id: editData.class_id || '',
+        class_name: editData.class_name || '',
         section: editData.section || '',
         roll_no: editData.roll_no || '',
         student_phone: editData.student_phone || '',
@@ -117,14 +119,28 @@ const StudentFormWizard = ({ isOpen, onClose, onSuccess, editData, theme = 'dark
     let v = value;
     if (name.includes('phone')) v = value.replace(/[^\d]/g, '').slice(0, 10);
     if (name === 'roll_no') v = value.replace(/[^\d]/g, '').slice(0, 3);
-    // ✅ Admission Number: letters and digits only (alphanumeric), max 10 characters
     if (name === 'admission_no') v = value.replace(/[^a-zA-Z0-9]/g, '').slice(0, 10);
 
-    if (name === 'class_id') {
-      setFormData((prev) => ({ ...prev, class_id: v, section: '' }));
-      if (errors[name] || errors.section) setErrors((prev) => ({ ...prev, [name]: '', section: '' }));
+    if (name === 'class_name') {
+      setFormData((prev) => ({ ...prev, class_name: v, class_id: '', section: '' }));
+      if (errors.class_name || errors.section) setErrors((prev) => ({ ...prev, class_name: '', section: '' }));
       return;
     }
+
+    if (name === 'section') {
+      const selectedRow = availableClasses.find(
+        (cls) => String(cls.class_name) === String(formData.class_name) &&
+                 String(cls.section_name) === String(v)
+      );
+      setFormData((prev) => ({
+        ...prev,
+        section: v,
+        class_id: selectedRow ? String(selectedRow.class_id) : ''
+      }));
+      if (errors.section) setErrors((prev) => ({ ...prev, section: '' }));
+      return;
+    }
+
     setFormData((prev) => ({ ...prev, [name]: v }));
     if (errors[name]) setErrors((prev) => ({ ...prev, [name]: '' }));
   };
@@ -191,7 +207,7 @@ const StudentFormWizard = ({ isOpen, onClose, onSuccess, editData, theme = 'dark
 
   const handleCancel = () => {
     setFormData({
-      admission_no: '', full_name: '', class_id: '', section: '', roll_no: '',
+     admission_no: '', full_name: '', class_id: '', class_name: '', section: '', roll_no: '',
       student_phone: '', student_email: '',
       parent1_name: '', parent1_phone: '', parent1_email: '',
       parent2_name: '', parent2_phone: '', parent2_email: '',
@@ -215,6 +231,7 @@ const StudentFormWizard = ({ isOpen, onClose, onSuccess, editData, theme = 'dark
         admission_no: String(formData.admission_no).trim(),
         full_name: formData.full_name.trim(),
         class_id: formData.class_id ? parseInt(formData.class_id) : null,
+        class_name: formData.class_name,
         section: formData.section,
         roll_no: formData.roll_no || null,
         parent1_name: formData.parent1_name?.trim() || null,
@@ -361,45 +378,51 @@ const StudentFormWizard = ({ isOpen, onClose, onSuccess, editData, theme = 'dark
                         />
                         {errors.full_name && <p className="mt-1 text-xs text-red-500">{errors.full_name}</p>}
                       </div>
-                      <div>
-                        <label className={`block text-sm font-medium ${labelColor}`}>Class *</label>
-                        <select
-                          name="class_id"
-                          value={formData.class_id}
-                          onChange={handleChange}
-                          className={`w-full px-3 py-2 mt-1 ${inputBg} border ${errors.class_id ? 'border-red-500' : inputBorder} rounded-lg ${inputText} focus:outline-none focus:border-blue-500`}
-                        >
-                          <option value="" style={{ color: "#111827", backgroundColor: "#ffffff" }}>Select Class</option>
-                          {uniqueClasses.map((cls, i) => (
-                            <option key={cls.class_id || i} value={cls.class_id} style={{ color: "#111827", backgroundColor: '#ffffff' }}>
-                              {formatClassName(cls.class_name)}
-                            </option>
-                          ))}
-                        </select>
-                        {errors.class_id && <p className="mt-1 text-xs text-red-500">{errors.class_id}</p>}
-                      </div>
-                      <div>
-                        <label className={`block text-sm font-medium ${labelColor}`}>Section *</label>
-                        <select
-                          name="section"
-                          value={formData.section}
-                          onChange={handleChange}
-                          required
-                          disabled={!formData.class_id}
-                          className={`w-full px-3 py-2 mt-1 ${inputBg} border ${errors.section ? 'border-red-500' : inputBorder} rounded-lg ${inputText} focus:outline-none focus:border-blue-500 ${!formData.class_id ? 'opacity-50 cursor-not-allowed' : ''}`}
-                        >
-                          <option value="" style={{ color: "#111827", backgroundColor: "#ffffff" }}>
-                            {formData.class_id ? 'Select Section' : 'Select Class first'}
-                          </option>
-                          {/* Dynamic sections fetched for the selected class (class_master) */}
-                          {availableSections.map((sec) => (
-                            <option key={sec} value={sec} style={{ color: "#111827", backgroundColor: '#ffffff' }}>
-                              {sec}
-                            </option>
-                          ))}
-                        </select>
-                        {errors.section && <p className="mt-1 text-xs text-red-500">{errors.section}</p>}
-                      </div>
+                     <div>
+  <label className={`block text-sm font-medium ${labelColor}`}>Class *</label>
+  <select
+    name="class_name"
+    value={formData.class_name || ''}
+    onChange={handleChange}
+    className={`w-full px-3 py-2 mt-1 ${inputBg} border ${inputBorder} rounded-lg ${inputText} focus:outline-none focus:border-blue-500`}
+  >
+    <option value="">Select Class</option>
+    {[...new Set(availableClasses.map((cls) => cls.class_name))]
+      .filter(Boolean)
+      .sort()
+      .map((className) => (
+        <option key={className} value={className}>
+          {formatClassName(className)}
+        </option>
+      ))}
+  </select>
+</div>
+                  <div>
+  <label className={`block text-sm font-medium ${labelColor}`}>Section *</label>
+  <select
+    name="section"
+    value={formData.section || ''}
+    onChange={handleChange}
+    required
+    disabled={!formData.class_name}
+    className={`w-full px-3 py-2 mt-1 ${inputBg} border ${errors.section ? 'border-red-500' : inputBorder} rounded-lg ${inputText} focus:outline-none focus:border-blue-500`}
+  >
+    <option value="">
+      {formData.class_name ? 'Select Section' : 'Select Class first'}
+    </option>
+    {[...new Set(
+      availableClasses
+        .filter((cls) => String(cls.class_name) === String(formData.class_name))
+        .map((cls) => cls.section_name)
+        .filter(Boolean)
+    )].sort().map((section) => (
+      <option key={section} value={section}>
+        {section}
+      </option>
+    ))}
+  </select>
+  {errors.section && <p className="mt-1 text-xs text-red-500">{errors.section}</p>}
+</div>
                       <div>
                         <label className={`block text-sm font-medium ${labelColor}`}>Roll Number</label>
                         <input

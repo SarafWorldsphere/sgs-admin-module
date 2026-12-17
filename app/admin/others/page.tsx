@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import { useState, useEffect } from 'react';
 import {
@@ -75,7 +75,6 @@ export default function OthersPage() {
 
   useEffect(() => {
     fetchNotifications();
-    fetchEvents();
     loadRecipientData();
   }, []);
 
@@ -92,6 +91,8 @@ export default function OthersPage() {
     } catch (error) {
       console.error('Error fetching notices:', error);
       setNotifications([]);
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -421,17 +422,6 @@ parent: [
             <Bell className="inline w-4 h-4 mr-1 sm:mr-2" />
             Notifications ({notifications.length})
           </button>
-          <button
-            onClick={() => setActiveTab('events')}
-            className={`flex-1 sm:flex-initial px-3 sm:px-6 py-2.5 rounded-xl font-semibold transition text-sm sm:text-base ${
-              activeTab === 'events'
-                ? 'bg-gradient-to-r from-purple-500 to-pink-500 text-white shadow-lg'
-                : 'bg-white/10 text-white/60 hover:text-white hover:bg-white/20'
-            }`}
-          >
-            <Calendar className="inline w-4 h-4 mr-1 sm:mr-2" />
-            Events ({events.length})
-          </button>
         </div>
 
         <div className="mb-4 sm:mb-6">
@@ -473,7 +463,7 @@ parent: [
                   <th className="px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Title</th>
                   <th className="hidden md:table-cell px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Message</th>
                   <th className="px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Date</th>
-                  <th className="hidden sm:table-cell px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Class</th>
+                  <th className="hidden sm:table-cell px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Applicable For</th>
                   <th className="px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Status</th>
                   <th className="px-3 sm:px-4 py-3 text-left text-white text-xs sm:text-sm font-medium">Actions</th>
                 </tr>
@@ -498,9 +488,27 @@ parent: [
                       </td>
                       <td className="hidden md:table-cell px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm max-w-xs truncate">{item.message || '-'}</td>
                       <td className="px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm whitespace-nowrap">{formatDate(item.date)}</td>
-                      <td className="hidden sm:table-cell px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm">{item.applicable_class || 'all'}</td>
+                      <td className="hidden sm:table-cell px-3 sm:px-4 py-3 text-white/80 text-xs sm:text-sm">
+                        <div className="font-medium capitalize">{item.recipient_role || 'All Users'}</div>
+                        <div className="text-white/60 text-xs mt-1">
+                          {(() => {
+                            const role = item.recipient_role || 'all';
+                            const target = item.target_type || 'all';
+                            const details = item.target_details || {};
+                            if (role === 'all') return 'All Users';
+                            if (target === 'all') return role === 'parent' ? 'All Parents' : role === 'teacher' ? 'All Teachers' : 'All Students';
+                            if (target === 'class_teacher') return 'All Class Teachers';
+                            if (target === 'subject') return `Subject Teachers - ${details.subject_name || 'Selected Subject'}`;
+                            if (target === 'student_parent') return 'Parents of Selected Student';
+                            if (target === 'individual') return role === 'parent' ? 'Selected Parent' : role === 'teacher' ? 'Selected Teacher' : 'Selected Student';
+                            if (target === 'class' || target === 'section') return `${item.applicable_class && item.applicable_class !== 'all' ? item.applicable_class : 'Selected Class'}${details.section && details.section !== 'all' ? ` - ${details.section}` : ''}`;
+                            if (target === 'selected') return 'Selected Students';
+                            return target.replace(/_/g, ' ');
+                          })()}
+                        </div>
+                      </td>
                       <td className="px-3 sm:px-4 py-3">
-                        {/* Ã¢Å“â€¦ Toggle button Ã¢â‚¬â€ same UX as students/teachers */}
+                        {/* âœ… Toggle button â€” same UX as students/teachers */}
                         <button
                           onClick={() => handleToggleStatus(item)}
                           className={`px-2 sm:px-3 py-1 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer ${
