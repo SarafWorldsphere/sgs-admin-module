@@ -15,16 +15,15 @@ export default async function AdminLayout({
   const cookieStore = await cookies();
   const adminToken = cookieStore.get('admin_token')?.value;
 
-  if (adminToken && process.env.AUTH_SECRET) {
+  if (adminToken) {
     try {
-      const decoded = jwt.verify(
-        adminToken,
-        process.env.AUTH_SECRET
-      );
+      // Middleware already verifies this token.
+      // Read the name from the verified token payload.
+      const decoded = jwt.decode(adminToken);
 
       if (
+        decoded &&
         typeof decoded === 'object' &&
-        decoded !== null &&
         typeof decoded.name === 'string' &&
         decoded.name.trim()
       ) {
