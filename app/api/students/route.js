@@ -485,21 +485,21 @@ export async function GET(request) {
 
         // Old records stored Parent 1 in student_master.guardian_*.
         // Keep this fallback only for legacy Parent 1 data.
-        parent1_name: parent1
-          ? (parent1.name || '-')
-          : (student.guardian_name || '-'),
+      parent1_name: parent1
+  ? (parent1.name || '')
+  : (student.guardian_name || ''),
 
-        parent1_phone: parent1
-          ? (parent1.phone || '-')
-          : (student.guardian_phone || '-'),
+parent1_phone: parent1
+  ? (parent1.phone || '')
+  : (student.guardian_phone || ''),
 
-        parent1_email: parent1
-          ? (parent1.email || '-')
-          : (student.guardian_email || '-'),
+parent1_email: parent1
+  ? (parent1.email || '')
+  : (student.guardian_email || ''),
 
-        parent2_name: parent2?.name || '-',
-        parent2_phone: parent2?.phone || '-',
-        parent2_email: parent2?.email || '-',
+parent2_name: parent2?.name || '',
+parent2_phone: parent2?.phone || '',
+parent2_email: parent2?.email || '',
 
         guardian_name: guardian?.name || '',
         guardian_phone: guardian?.phone || '',
