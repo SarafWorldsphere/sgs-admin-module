@@ -1,4 +1,3 @@
-
 import { NextResponse } from 'next/server';
 import { sql, transaction } from '../../../lib/db';
 import { verifyAdminToken } from '../../../lib/auth-verify';
@@ -59,13 +58,25 @@ export async function GET(request) {
           class_name: name,
           class_ids: [],
           sections: new Set(),
+          // Keep each Class + Section row so consumers can resolve the real
+          // class_id for the selected section without another API request.
+          section_rows: [],
         });
       }
 
       const entry = byClassName.get(name);
       entry.class_ids.push(r.class_id);
 
-      if (section) entry.sections.add(section);
+      if (section) {
+        entry.sections.add(section);
+        entry.section_rows.push({
+          class_id: r.class_id,
+          class_name: name,
+          section_name: section,
+          section,
+          academic_year: r.academic_year || null,
+        });
+      }
     }
 
     const classes = Array.from(byClassName.values())
@@ -74,6 +85,11 @@ export async function GET(request) {
         class_ids: c.class_ids,
         class_id: c.class_ids[0],
         sections: Array.from(c.sections).sort(),
+        section_rows: c.section_rows.sort((a, b) => {
+          const sectionCompare = a.section_name.localeCompare(b.section_name);
+          if (sectionCompare !== 0) return sectionCompare;
+          return String(a.academic_year || '').localeCompare(String(b.academic_year || ''));
+        }),
       }))
       .sort((a, b) => {
         const na = parseInt(a.class_name, 10);

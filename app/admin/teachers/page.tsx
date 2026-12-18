@@ -133,7 +133,10 @@ export default function TeachersPage() {
   const formatAssignment = (a) => {
     const className = a.class_id
       ? formatClassName(
-          availableClasses.find(c => String(c.class_id) === String(a.class_id))?.class_name
+          availableClasses.find(c =>
+            String(c.class_id) === String(a.class_id)
+            || c.class_ids?.some((id) => String(id) === String(a.class_id))
+          )?.class_name
           || a.class_id
         )
       : '';

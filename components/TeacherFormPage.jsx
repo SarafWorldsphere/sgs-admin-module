@@ -9,6 +9,7 @@ import { formatClassName } from '../lib/format-class-name';
 import { fetchWithAuth } from '../lib/fetchWithAuth';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || '/admin/api';
+const DEFAULT_ACADEMIC_YEAR = '2026-27';
 
 const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) => {
   const [availableClasses, setAvailableClasses] = useState([]);
@@ -27,15 +28,9 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
   });
 
   const [assignments, setAssignments] = useState([]);
-  // What the teacher had when the form opened. The save replaces, so this is
-  // the only way to know what a save is about to withdraw.
   const [loadedAssignments, setLoadedAssignments] = useState([]);
   const [confirmState, setConfirmState] = useState({ isOpen: false, message: '' });
   const [primaryIndex, setPrimaryIndex] = useState(-1);
-  const [sectionsByClass, setSectionsByClass] = useState({});
-  // Subjects per class. allSubjects stays as the fallback for a row whose
-  // class has not been chosen yet, and for a class whose own list fails to
-  // load â€” an empty picker would be worse than a wide one.
   const [subjectsByClass, setSubjectsByClass] = useState({});
 
   const [errors, setErrors] = useState({});
@@ -46,35 +41,6 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
   const closeAlert = () =>
     setAlertState({ isOpen: false, title: '', message: '', variant: 'error' });
 
-  // ---- fetch sections per class (cached) ----
-  const fetchSections = useCallback(async (classId) => {
-    if (!classId) return;
-    const cid = String(classId);
-    if (sectionsByClass[cid]) return;
-    try {
-      const res = await fetchWithAuth(`${API_BASE_URL}/sections?class_id=${cid}`);
-      const data = await res.json();
-      const sections = Array.isArray(data?.sections) ? data.sections : [];
-      setSectionsByClass((prev) => ({ ...prev, [cid]: sections }));
-    } catch (err) {
-      console.error('Error loading sections:', err);
-      setSectionsByClass((prev) => ({ ...prev, [cid]: [] }));
-    }
-  }, [sectionsByClass]);
-
-  /**
-   * Subjects for one class, cached â€” the same shape as fetchSections above.
-   *
-   * The list was fetched once, school-wide, and offered for every class. So a
-   * teacher could be given "Composite Sanskrit" in a class whose
-   * subject_master has only seven subjects, none of them that. The assignment
-   * saved happily and then nothing worked: the timetable refuses the slot with
-   * `Subject "X" is not active in subject_master for class N`, and the faculty
-   * module, which matches the assignment's subject name back to subject_master
-   * within the class, resolves nothing and shows the teacher no subjects.
-   *
-   * Offering only what the class actually teaches makes that unreachable.
-   */
   const fetchSubjectsForClass = useCallback(async (classId) => {
     if (!classId) return;
     const cid = String(classId);
@@ -89,7 +55,7 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
     }
   }, [subjectsByClass]);
 
-  // ---- initial load (classes + subjects) ----
+  // Load grouped classes (including section_rows) and subjects.
   useEffect(() => {
     (async () => {
       try {
@@ -107,7 +73,7 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
     })();
   }, []);
 
-  // ---- auto-generate teacher ID in add mode ----
+  // Auto-generate teacher ID in add mode.
   useEffect(() => {
     if (mode !== 'add') return;
     (async () => {
@@ -121,7 +87,7 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
     })();
   }, [mode]);
 
-  // ---- edit mode: load teacher + map rows ----
+  // Edit mode: load teacher and existing class mappings.
   useEffect(() => {
     if (mode !== 'edit' || !teacherId) return;
     (async () => {
@@ -155,22 +121,17 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
           is_active: teacher.status === 'Active' || teacher.is_active === true,
         });
 
-        // Group map rows by (class_id, section)
-        const grouped = new Map(); // use Map with string keys to preserve order
+        const grouped = new Map();
         if (Array.isArray(mapRows)) {
           for (const r of mapRows) {
-            // Withdrawn assignments are history, not current state. They were
-            // shown pre-selected, which was merely wrong while the form's
-            // class_map was discarded on save â€” now that it is written, a save
-            // would quietly reinstate an assignment someone had removed.
             if (r.is_active === false) continue;
             const cid = String(r.class_id ?? '').trim();
             const sec = String(r.section ?? '').trim();
-            if (!cid || !sec) continue; // skip malformed
+            if (!cid || !sec) continue;
             const key = `${cid}::${sec}`;
             if (!grouped.has(key)) {
               grouped.set(key, {
-                class_id: cid,               // keep as string â€” matches <option value>
+                class_id: cid,
                 section: sec,
                 subjects: [],
                 is_class_teacher: false,
@@ -184,7 +145,6 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
 
         let assignmentList = Array.from(grouped.values());
 
-        // No map rows yet â€” seed from teacher_master.class_id + section_1
         if (assignmentList.length === 0 && teacher.class_id) {
           const cid = String(teacher.class_id);
           const sec = String(teacher.section_1 || '').trim();
@@ -203,10 +163,8 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
         }
 
         setAssignments(assignmentList);
-        // Snapshot for the withdrawal check in handleSubmit.
         setLoadedAssignments(JSON.parse(JSON.stringify(assignmentList)));
 
-        // Determine primary
         let pIdx = -1;
         if (teacher.class_id && teacher.section_1) {
           pIdx = assignmentList.findIndex(
@@ -218,13 +176,6 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
         if (pIdx < 0 && assignmentList.length > 0) pIdx = 0;
         setPrimaryIndex(pIdx);
 
-        // Pre-fetch sections for all loaded classes
-        const classIdsToFetch = new Set(assignmentList.map((a) => String(a.class_id)));
-        for (const cid of classIdsToFetch) {
-          fetchSections(cid);
-          fetchSubjectsForClass(cid);
-        }
-
         setLoading(false);
       } catch (err) {
         console.error('Error loading teacher:', err);
@@ -235,11 +186,10 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, teacherId]);
 
-  // ---- assignment mutations ----
   const addAssignment = () => {
     setAssignments((prev) => [
       ...prev,
-      { class_id: '', section: '', subjects: [], is_class_teacher: false },
+      { class_id: '', class_name: '', section: '', subjects: [], is_class_teacher: false },
     ]);
   };
 
@@ -256,8 +206,7 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
     setAssignments((prev) =>
       prev.map((a, i) => (i === idx ? { ...a, ...patch } : a))
     );
-    if (patch.class_id !== undefined) {
-      fetchSections(patch.class_id);
+    if (patch.class_id) {
       fetchSubjectsForClass(patch.class_id);
     }
   };
@@ -279,7 +228,6 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
 
   const markAsPrimary = (idx) => setPrimaryIndex(idx);
 
-  // ---- validation ----
   const validate = () => {
     const e = {};
 
@@ -293,6 +241,7 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
 
     if (formData.phone && formData.phone.trim() !== '' && !isValidPhone(formData.phone))
       e.phone = 'Enter a valid 10-digit mobile number';
+
     const invalidAssignments = assignments.filter((a) => !a.class_id || !a.section);
     if (assignments.length > 0 && invalidAssignments.length > 0) {
       e.assignments = 'Every class assignment needs a class and a section.';
@@ -306,18 +255,6 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
     return Object.keys(e).length === 0;
   };
 
-  /**
-   * Assignments this save would withdraw.
-   *
-   * The save replaces: a class-subject pair that was loaded and is no longer
-   * selected is deactivated. That is correct for unticking a subject, but it
-   * makes editing the wrong block quietly destructive â€” a teacher's five
-   * assignments on another class were removed that way, by someone who meant
-   * to add a class and changed an existing one instead.
-   *
-   * Returns a readable list, grouped by class, so the confirmation names what
-   * is going rather than just how much.
-   */
   const assignmentsToBeRemoved = () => {
     const key = (cid, sec, subj) =>
       `${String(cid).trim()}::${String(sec).trim().toLowerCase()}`
@@ -340,10 +277,8 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
     return lost;
   };
 
-  // ---- submit (Step 3b) ----
   const handleSubmit = async (confirmed = false) => {
     if (!validate()) {
-      // scroll to top so the errors are visible
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
@@ -354,11 +289,11 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
         const total = Array.from(lost.values()).reduce((n, list) => n + list.length, 0);
         const detail = Array.from(lost.entries())
           .map(([cls, subs]) => `${cls}: ${subs.join(', ')}`)
-          .join(' Â· ');
+          .join(' · ');
         setConfirmState({
           isOpen: true,
           message:
-            `Saving will remove ${total} assignment${total === 1 ? '' : 's'} â€” ${detail}. `
+            `Saving will remove ${total} assignment${total === 1 ? '' : 's'} — ${detail}. `
             + 'The teacher will no longer be able to take those subjects, and their '
             + 'timetable slots for them will stop saving. Continue?',
         });
@@ -368,24 +303,20 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
 
     setSaving(true);
     try {
-      // Primary class â†’ goes into teacher_master.class_id + section_1
       const primary = primaryIndex >= 0 ? assignments[primaryIndex] : null;
-      const classIdValue = primary?.class_id ? parseInt(primary.class_id, 10) : null;
+      const classIdValue = primary ? parseInt(classIdForAssignment(primary), 10) || null : null;
       const section1Value = primary?.section || '';
-      // Section 2 = the second section of the primary class, if any
       const otherSectionsOfPrimary = assignments
-        .filter((a, i) => i !== primaryIndex && String(a.class_id) === String(primary?.class_id))
+        .filter((a, i) => i !== primaryIndex && classIdentityForAssignment(a) === classIdentityForAssignment(primary || {}))
         .map((a) => a.section);
       const section2Value = otherSectionsOfPrimary[0] || '';
 
-      // All subjects across all assignments â†’ subjects array on teacher_master
       const allSelectedSubjects = Array.from(
         new Set(assignments.flatMap((a) => a.subjects))
       );
 
-      // class_map â†’ array for the API
       const classMapPayload = assignments.map((a) => ({
-        class_id: parseInt(a.class_id, 10),
+        class_id: parseInt(classIdForAssignment(a), 10),
         section: a.section,
         subjects: a.subjects,
         is_class_teacher: a.is_class_teacher,
@@ -426,19 +357,71 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
     }
   };
 
-  // ---- helpers ----
+  // Build Class + Section options from the existing grouped /api/classes response.
+  const classRows = availableClasses.flatMap((group) =>
+    Array.isArray(group.section_rows) ? group.section_rows : []
+  );
+  const availableClassNames = [...new Set(
+    availableClasses.map((group) => String(group.class_name || '').trim()).filter(Boolean)
+  )].sort((a, b) => a.localeCompare(b));
+
   const classLabel = (classId) => {
-    const found = availableClasses.find((c) => String(c.class_id) === String(classId));
+    const found = classRows.find((row) => String(row.class_id) === String(classId));
     return found ? formatClassName(found.class_name) : '';
   };
 
-  const sectionsForClass = (classId) => {
-    if (!classId) return [];
-    return sectionsByClass[String(classId)] || [];
+  const classNameForAssignment = (assignment) => {
+    if (assignment.class_name) return assignment.class_name;
+    return classRows.find((row) => String(row.class_id) === String(assignment.class_id))?.class_name || '';
   };
 
-  // Only what this class teaches. Falls back to the school-wide list while no
-  // class is chosen, or if that class's own list could not be loaded.
+  const classRowForAssignment = (assignment) => {
+    const className = classNameForAssignment(assignment);
+    const sectionName = String(assignment.section || '').trim();
+    const currentRow = classRows.find((row) => String(row.class_id) === String(assignment.class_id));
+
+    if (
+      currentRow
+      && String(currentRow.class_name || '').trim() === String(className).trim()
+      && String(currentRow.section_name || '').trim() === sectionName
+    ) return currentRow;
+
+    const candidates = classRows.filter((row) =>
+      String(row.class_name || '').trim() === String(className).trim()
+      && String(row.section_name || '').trim() === sectionName
+    );
+    return candidates.find((row) => String(row.academic_year || '') === DEFAULT_ACADEMIC_YEAR) || candidates[0] || currentRow || null;
+  };
+
+  const classIdForAssignment = (assignment) =>
+    classRowForAssignment(assignment)?.class_id || assignment.class_id || '';
+
+  const classIdentityForAssignment = (assignment) => {
+    const row = classRowForAssignment(assignment);
+    return row
+      ? JSON.stringify([row.class_name, row.academic_year || ''])
+      : classNameForAssignment(assignment);
+  };
+
+  const sectionsForClass = (className) => {
+    if (!className) return [];
+    return [...new Set(
+      classRows
+        .filter((row) => String(row.class_name || '').trim() === String(className).trim())
+        .map((row) => String(row.section_name || '').trim())
+        .filter(Boolean)
+    )].sort((a, b) => a.localeCompare(b));
+  };
+
+  useEffect(() => {
+    if (!availableClasses.length || !assignments.length) return;
+    const classIds = new Set(assignments.map((assignment) => String(classIdForAssignment(assignment))).filter(Boolean));
+    for (const classId of classIds) fetchSubjectsForClass(classId);
+    // fetchSubjectsForClass caches results; this effect intentionally reruns
+    // only when the available class rows or assignment list changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [availableClasses, assignments]);
+
   const subjectsForClass = (classId) => {
     if (!classId) return allSubjects;
     const scoped = subjectsByClass[String(classId)];
@@ -448,7 +431,7 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
   if (loading) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 flex items-center justify-center">
-        <div className="text-white/70">Loading teacherâ€¦</div>
+        <div className="text-white/70">Loading teacher…</div>
       </div>
     );
   }
@@ -628,7 +611,7 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
                           </button>
                           <span className="text-white/60 text-xs">
                             {a.class_id && a.section
-                              ? `${classLabel(a.class_id)} â€¢ Section ${a.section}`
+                              ? `${classLabel(a.class_id)} • Section ${a.section}`
                               : 'New assignment'}
                           </span>
                         </div>
@@ -645,44 +628,55 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
                         <div>
                           <label className="block text-xs font-medium text-white/70 mb-1">Class</label>
                           <select
-                            value={String(a.class_id || '')}
-                            onChange={(e) => {
-                              updateAssignment(idx, {
-                                class_id: e.target.value,   // keep as string
-                                section: '',
-                              });
-                            }}
+                            value={classNameForAssignment(a)}
+                            onChange={(e) => updateAssignment(idx, {
+                              class_name: e.target.value,
+                              class_id: '',
+                              section: '',
+                            })}
                             className="w-full px-3 py-2 bg-white/10 border border-white/20 rounded-lg text-white text-sm focus:outline-none focus:border-blue-500"
                           >
                             <option value="" style={{ color: '#111827', backgroundColor: '#ffffff' }}>Select Class</option>
-                            {availableClasses.map((cls) => (
-                              <option key={cls.class_id} value={String(cls.class_id)} style={{ color: '#111827', backgroundColor: '#ffffff' }}>
-                                {formatClassName(cls.class_name)}
+                            {availableClassNames.map((className) => (
+                              <option key={className} value={className} style={{ color: '#111827', backgroundColor: '#ffffff' }}>
+                                {formatClassName(className)}
                               </option>
                             ))}
                           </select>
                         </div>
                         <div>
                           <label className="block text-xs font-medium text-white/70 mb-1">Section</label>
-                          {sectionsForClass(a.class_id).length > 0 ? (
+                          {sectionsForClass(classNameForAssignment(a)).length > 0 ? (
                             <select
                               value={a.section}
-                              onChange={(e) => updateAssignment(idx, { section: e.target.value })}
+                              onChange={(e) => {
+                                const selectedSection = e.target.value;
+                                const matchingRows = classRows.filter((row) =>
+                                  String(row.class_name || '').trim() === String(classNameForAssignment(a)).trim()
+                                  && String(row.section_name || '').trim() === selectedSection
+                                );
+                                const selectedRow = matchingRows.find((row) =>
+                                  String(row.academic_year || '') === DEFAULT_ACADEMIC_YEAR
+                                ) || matchingRows[0];
+                                updateAssignment(idx, {
+                                  class_id: selectedRow ? String(selectedRow.class_id) : '',
+                                  section: selectedSection,
+                                });
+                              }}
                               className="w-full px-3 py-2 bg-white/10 border border-white/20 rounded-lg text-white text-sm focus:outline-none focus:border-blue-500"
                             >
                               <option value="" style={{ color: '#111827', backgroundColor: '#ffffff' }}>Select Section</option>
-                              {sectionsForClass(a.class_id).map((s) => (
-                                <option key={s} value={s} style={{ color: '#111827', backgroundColor: '#ffffff' }}>{s}</option>
+                              {sectionsForClass(classNameForAssignment(a)).map((section) => (
+                                <option key={section} value={section} style={{ color: '#111827', backgroundColor: '#ffffff' }}>{section}</option>
                               ))}
                             </select>
                           ) : (
                             <input
                               type="text"
                               value={a.section}
-                              onChange={(e) => updateAssignment(idx, { section: e.target.value.toUpperCase().slice(0, 2) })}
-                              placeholder={a.class_id ? 'Type section (e.g., A)' : 'Select class first'}
-                              disabled={!a.class_id}
-                              className="w-full px-3 py-2 bg-white/10 border border-white/20 rounded-lg text-white text-sm placeholder-white/40 focus:outline-none focus:border-blue-500 disabled:opacity-50"
+                              placeholder={classNameForAssignment(a) ? 'No configured sections for this class' : 'Select class first'}
+                              disabled
+                              className="w-full px-3 py-2 bg-white/10 border border-white/20 rounded-lg text-white text-sm placeholder-white/40 opacity-50"
                             />
                           )}
                         </div>
@@ -692,7 +686,7 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
                         <label className="block text-xs font-medium text-white/70 mb-1">Subjects Taught</label>
                         <div className="max-h-40 overflow-y-auto bg-white/5 border border-white/10 rounded-lg p-2">
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                            {subjectsForClass(a.class_id).map((s) => {
+                            {subjectsForClass(classIdForAssignment(a)).map((s) => {
                               const name = s.subject_name;
                               const checked = a.subjects.includes(name);
                               return (
@@ -712,7 +706,7 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
                                 </label>
                               );
                             })}
-                            {subjectsForClass(a.class_id).length === 0 && (
+                            {subjectsForClass(classIdForAssignment(a)).length === 0 && (
                               <div className="text-white/50 text-xs">No subjects found.</div>
                             )}
                           </div>
@@ -758,13 +752,11 @@ const TeacherFormPage = ({ mode = 'add', teacherId = '', onCancel, onSuccess }) 
             </button>
             <button
               type="button"
-              // Wrapped: a bare handler receives the click event, which is
-              // truthy, and would satisfy `confirmed` and skip the warning.
               onClick={() => handleSubmit()}
               disabled={saving}
               className="px-6 py-3 bg-blue-600 text-white rounded-xl font-semibold hover:shadow-lg transition disabled:opacity-50"
             >
-              {saving ? 'Savingâ€¦' : (mode === 'add' ? 'Save Teacher' : 'Update Teacher')}
+              {saving ? 'Saving…' : (mode === 'add' ? 'Save Teacher' : 'Update Teacher')}
             </button>
           </div>
         </div>
