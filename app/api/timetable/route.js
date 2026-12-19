@@ -345,6 +345,11 @@ export async function PUT(request) {
       const conflicts = [];
 
       for (const slot of normalizedSlots) {
+        const isMpt = String(slot.subject_name || "").trim().toUpperCase() === "MPT";
+        if (isMpt || slot.activity_type || String(slot.teacher_id).toUpperCase() === "ACTIVITY") {
+          continue;
+        }
+
         const clashRows = await tx`
           SELECT
             t.class_id,
@@ -355,6 +360,7 @@ export async function PUT(request) {
           FROM sgs_timetable t
           WHERE t.academic_year = ${academicYear}
             AND t.teacher_id = ${slot.teacher_id}
+            AND UPPER(BTRIM(COALESCE(t.subject_name, ''))) <> 'MPT'
             AND t.day_of_week = ${slot.day_of_week}
             AND t.period_no = ${slot.period_no}
            AND NOT (

@@ -44,7 +44,7 @@ useEffect(() => {
 
   const current = cell.current;
 
-  setSubject(current?.activity_type ? '' : current?.subject_name || '');
+  setSubject(current?.subject_name || '');
   setTeacherId(current?.activity_type ? '' : current?.teacher_id || '');
 }, [isOpen, cell]);
 
@@ -62,11 +62,23 @@ useEffect(() => {
 
   if (!isOpen || !cell) return null;
 
-const canSave = Boolean(subject && teacherId);
- const handleSave = () => {
-  if (!canSave) return;
-  onSave(subject, teacherId, null);
-};
+const normalizedSubject = String(subject || '').trim().toUpperCase();
+  const isGamesOrLibrary = ['GAMES', 'LIBRARY'].includes(normalizedSubject);
+  const usesActivityFallback =
+    isGamesOrLibrary && teacherOptions.length === 0;
+
+  const canSave = Boolean(subject && (teacherId || usesActivityFallback));
+
+  const handleSave = () => {
+    if (!canSave) return;
+
+    if (usesActivityFallback) {
+      onSave(subject, 'ACTIVITY', normalizedSubject.toLowerCase());
+      return;
+    }
+
+    onSave(subject, teacherId, null);
+  };
   const handleRemove = () => {
     onSave('', '', null);
   };
