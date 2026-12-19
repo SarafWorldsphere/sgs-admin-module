@@ -282,7 +282,10 @@ export default function TimetablePageContent() {
         if (!cancelled) {
           setTimetable({
             academic_year: data.academic_year || DEFAULT_YEAR,
-            periods: data.periods || [],
+            periods: (data.periods || []).map((period) => ({
+  ...period,
+  label: period.period_label || `Period ${period.period_no}`,
+})),
             days,
           });
         }
