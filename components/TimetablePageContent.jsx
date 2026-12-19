@@ -845,10 +845,11 @@ row.push(slot.subject_name);
         <div className="mb-6 flex w-full gap-2 rounded-xl border border-white/10 bg-white/5 p-1 sm:w-64">
           <button
             type="button"
-            onClick={() => {
-              setViewMode('class');
-              setSelectedTeacher('');
-            }}
+         onClick={() => {
+  setViewMode('class');
+  setSelectedTeacher('');
+  setAssignments([]);
+}}
             className={`flex flex-1 items-center justify-center gap-2 rounded-lg py-2 text-sm font-semibold transition ${
               viewMode === 'class'
                 ? 'bg-blue-600 text-white'
@@ -861,11 +862,12 @@ row.push(slot.subject_name);
 
           <button
             type="button"
-            onClick={() => {
-              setViewMode('teacher');
-              setSelectedClass('');
-              setSelectedSection('');
-            }}
+       onClick={() => {
+  setViewMode('teacher');
+  setSelectedClass('');
+  setSelectedSection('');
+  setAssignments([]);
+}}
             className={`flex flex-1 items-center justify-center gap-2 rounded-lg py-2 text-sm font-semibold transition ${
               viewMode === 'teacher'
                 ? 'bg-blue-600 text-white'
