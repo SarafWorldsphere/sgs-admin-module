@@ -382,11 +382,11 @@ export default function TimetableGrid({
 
 const subtext = slot?.activity_type
   ? ''
-  : slot?.teacher_name ||
-    assignedTeacher?.teacher_name ||
-    (slot?.class_name
-      ? `${slot.class_name} ${slot.section || ''}`
-      : '');
+  : isReadOnly
+    ? `${slot?.class_name || ''} ${slot?.section || ''}`.trim()
+    : slot?.teacher_name ||
+      assignedTeacher?.teacher_name ||
+      '';
 
                         return (
                           <td
