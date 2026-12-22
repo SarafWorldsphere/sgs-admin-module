@@ -1,4 +1,4 @@
-﻿import { NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { sql, transaction } from '../../../lib/db';
 import { verifyAdminToken } from '../../../lib/auth-verify';
 
@@ -260,6 +260,46 @@ async function getCurrentRelationshipMap(
   return rows[0] || legacyParentRow || null;
 }
 
+async function updateMappedParent(tx, tenantId, parentId, details) {
+  const { name, email, phone } = details;
+
+  if (email) {
+    const conflicts = await tx`
+      SELECT parent_id
+      FROM public.parent_master
+      WHERE tenant_id = ${tenantId}
+        AND LOWER(TRIM(email)) = ${email}
+        AND parent_id <> ${parentId}
+      LIMIT 1
+    `;
+
+    if (conflicts.length > 0) {
+      throw new ParentIdentityConflict(
+        `The email ${email} is already linked to another Parent profile.`
+      );
+    }
+  }
+
+  const updated = await tx`
+    UPDATE public.parent_master
+    SET
+      full_name = ${name},
+      email = ${email},
+      phone = ${phone},
+      updated_at = NOW()
+    WHERE tenant_id = ${tenantId}
+      AND parent_id = ${parentId}
+    RETURNING parent_id
+  `;
+
+  if (!updated.length) {
+    throw new ParentIdentityConflict(
+      'Existing Parent profile not found.'
+    );
+  }
+
+  return updated[0].parent_id;
+}
 async function saveOneRelationship(
   tx,
   tenantId,
@@ -291,7 +331,9 @@ async function saveOneRelationship(
     return;
   }
 
-  const parentId = await findOrCreateParent(tx, tenantId, details);
+  const parentId = currentMap
+    ? await updateMappedParent(tx, tenantId, currentMap.parent_id, details)
+    : await findOrCreateParent(tx, tenantId, details);
 
   if (currentMap) {
     const duplicateRows = await tx`
