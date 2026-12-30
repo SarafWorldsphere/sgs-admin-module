@@ -7,13 +7,6 @@ import { verifyAdminToken } from '../../../lib/auth-verify';
 
 const ADMIN_ROLES = ['admin', 'school admin', 'super admin'];
 
-const USER_ROLES = [
-  'admin',
-  'headmaster',
-  'head master',
-  'head_master',
-];
-
 function authorize(request) {
   const auth = verifyAdminToken(request);
 
@@ -62,13 +55,8 @@ export async function GET(request) {
       SELECT role_id, role_name
       FROM public.roles
       WHERE tenant_id = ${auth.tenantId}
-        AND LOWER(TRIM(role_name)) IN (
-          'admin',
-          'headmaster',
-          'head master',
-          'head_master'
-        )
-      ORDER BY role_name
+        AND LOWER(TRIM(role_name)) NOT IN ('teacher', 'student')
+      ORDER BY role_name ASC
     `;
 
     const users = await sql`
@@ -86,12 +74,7 @@ export async function GET(request) {
         ON r.tenant_id = u.tenant_id
        AND r.role_id = u.role_id
       WHERE u.tenant_id = ${auth.tenantId}
-        AND LOWER(TRIM(r.role_name)) IN (
-          'admin',
-          'headmaster',
-          'head master',
-          'head_master'
-        )
+        AND LOWER(TRIM(r.role_name)) NOT IN ('teacher', 'student')
         AND COALESCE(LOWER(u.record_status), 'active') <> 'deleted'
       ORDER BY u.full_name ASC
     `;
@@ -151,12 +134,7 @@ export async function POST(request) {
       FROM public.roles
       WHERE tenant_id = ${auth.tenantId}
         AND role_id = ${roleId}
-        AND LOWER(TRIM(role_name)) IN (
-          'admin',
-          'headmaster',
-          'head master',
-          'head_master'
-        )
+        AND LOWER(TRIM(role_name)) NOT IN ('teacher', 'student')
       LIMIT 1
     `;
 
@@ -309,12 +287,7 @@ export async function PATCH(request) {
         FROM public.roles
         WHERE tenant_id = ${auth.tenantId}
           AND role_id = ${roleId}
-          AND LOWER(TRIM(role_name)) IN (
-            'admin',
-            'headmaster',
-            'head master',
-            'head_master'
-          )
+          AND LOWER(TRIM(role_name)) NOT IN ('teacher', 'student')
         LIMIT 1
       `;
 
@@ -368,12 +341,7 @@ const duplicate = await sql`
             FROM public.roles r
             WHERE r.tenant_id = u.tenant_id
               AND r.role_id = u.role_id
-              AND LOWER(TRIM(r.role_name)) IN (
-                'admin',
-                'headmaster',
-                'head master',
-                'head_master'
-              )
+              AND LOWER(TRIM(r.role_name)) NOT IN ('teacher', 'student')
           )
         RETURNING
           user_id,
@@ -426,12 +394,7 @@ const duplicate = await sql`
           FROM public.roles r
           WHERE r.tenant_id = u.tenant_id
             AND r.role_id = u.role_id
-            AND LOWER(TRIM(r.role_name)) IN (
-              'admin',
-              'headmaster',
-              'head master',
-              'head_master'
-            )
+            AND LOWER(TRIM(r.role_name)) NOT IN ('teacher', 'student')
         )
       RETURNING user_id, full_name, is_active
     `;
