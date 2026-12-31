@@ -7,11 +7,11 @@ import { verifyAdminToken } from '../../../lib/auth-verify';
 
 const ADMIN_ROLES = ['admin', 'school admin', 'super admin'];
 
-const USER_ROLES = [
-  'admin',
-  'headmaster',
-  'head master',
-  'head_master',
+const EXCLUDED_ROLES = [
+  'student',
+  'parent',
+  'teacher',
+  'faculty',
 ];
 
 function authorize(request) {
@@ -27,7 +27,7 @@ function authorize(request) {
 
   if (!ADMIN_ROLES.includes(role)) {
     return {
-      error: 'Only Admin can manage Admin / HM users',
+      error: 'Only Admin can manage users',
       status: 403,
     };
   }
@@ -46,7 +46,7 @@ function validEmail(email) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
-// GET: Fetch Admin / Headmaster roles and users.
+// GET: Fetch tenant roles and users dynamically.
 export async function GET(request) {
   const auth = authorize(request);
 
@@ -62,13 +62,13 @@ export async function GET(request) {
       SELECT role_id, role_name
       FROM public.roles
       WHERE tenant_id = ${auth.tenantId}
-        AND LOWER(TRIM(role_name)) IN (
-          'admin',
-          'headmaster',
-          'head master',
-          'head_master'
+        AND LOWER(TRIM(role_name)) NOT IN (
+          ${EXCLUDED_ROLES[0]},
+          ${EXCLUDED_ROLES[1]},
+          ${EXCLUDED_ROLES[2]},
+          ${EXCLUDED_ROLES[3]}
         )
-      ORDER BY role_name
+      ORDER BY role_name ASC
     `;
 
     const users = await sql`
@@ -86,11 +86,11 @@ export async function GET(request) {
         ON r.tenant_id = u.tenant_id
        AND r.role_id = u.role_id
       WHERE u.tenant_id = ${auth.tenantId}
-        AND LOWER(TRIM(r.role_name)) IN (
-          'admin',
-          'headmaster',
-          'head master',
-          'head_master'
+        AND LOWER(TRIM(r.role_name)) NOT IN (
+          ${EXCLUDED_ROLES[0]},
+          ${EXCLUDED_ROLES[1]},
+          ${EXCLUDED_ROLES[2]},
+          ${EXCLUDED_ROLES[3]}
         )
         AND COALESCE(LOWER(u.record_status), 'active') <> 'deleted'
       ORDER BY u.full_name ASC
@@ -101,13 +101,13 @@ export async function GET(request) {
     console.error('User access GET error:', error);
 
     return NextResponse.json(
-      { error: 'Unable to load Admin / Headmaster users' },
+      { error: 'Unable to load users' },
       { status: 500 }
     );
   }
 }
 
-// POST: Create Admin / Headmaster user.
+// POST: Create a user with any allowed tenant role.
 export async function POST(request) {
   const auth = authorize(request);
 
@@ -142,8 +142,6 @@ export async function POST(request) {
       );
     }
 
-    // Email is preferred as login ID when both are provided.
-    // If email is absent, phone number becomes login ID.
     const loginId = email || mobile;
 
     const selectedRole = await sql`
@@ -151,40 +149,40 @@ export async function POST(request) {
       FROM public.roles
       WHERE tenant_id = ${auth.tenantId}
         AND role_id = ${roleId}
-        AND LOWER(TRIM(role_name)) IN (
-          'admin',
-          'headmaster',
-          'head master',
-          'head_master'
+        AND LOWER(TRIM(role_name)) NOT IN (
+          ${EXCLUDED_ROLES[0]},
+          ${EXCLUDED_ROLES[1]},
+          ${EXCLUDED_ROLES[2]},
+          ${EXCLUDED_ROLES[3]}
         )
       LIMIT 1
     `;
 
     if (selectedRole.length === 0) {
       return NextResponse.json(
-        { error: 'Invalid Admin / Headmaster role' },
+        { error: 'Invalid or restricted role selected' },
         { status: 400 }
       );
     }
 
- const duplicate = await sql`
-  SELECT u.user_id
-  FROM public.users_masters u
-  WHERE u.tenant_id = ${auth.tenantId}
-    AND u.role_id = ${selectedRole[0].role_id}
-    AND (
-      (
-        ${Boolean(email)}
-        AND LOWER(COALESCE(u.email_id, '')) = ${email}
-      )
-      OR (
-        ${Boolean(mobile)}
-        AND COALESCE(u.mobile_no, '') = ${mobile}
-      )
-      OR LOWER(COALESCE(u.login_id, '')) = ${loginId.toLowerCase()}
-    )
-  LIMIT 1
-`;
+    const duplicate = await sql`
+      SELECT u.user_id
+      FROM public.users_masters u
+      WHERE u.tenant_id = ${auth.tenantId}
+        AND u.role_id = ${selectedRole[0].role_id}
+        AND (
+          (
+            ${Boolean(email)}
+            AND LOWER(COALESCE(u.email_id, '')) = ${email}
+          )
+          OR (
+            ${Boolean(mobile)}
+            AND COALESCE(u.mobile_no, '') = ${mobile}
+          )
+          OR LOWER(COALESCE(u.login_id, '')) = ${loginId.toLowerCase()}
+        )
+      LIMIT 1
+    `;
 
     if (duplicate.length > 0) {
       return NextResponse.json(
@@ -193,7 +191,6 @@ export async function POST(request) {
       );
     }
 
-    // Generate a random password. Only its bcrypt hash is stored.
     const generatedPassword = randomBytes(32).toString('hex');
     const passwordHash = await bcrypt.hash(generatedPassword, 12);
 
@@ -239,7 +236,7 @@ export async function POST(request) {
     return NextResponse.json(
       {
         success: true,
-        message: 'Admin / Headmaster user created successfully.',
+        message: 'User created successfully.',
         user: {
           ...created[0],
           role_name: selectedRole[0].role_name,
@@ -251,7 +248,7 @@ export async function POST(request) {
     console.error('User access POST error:', error);
 
     return NextResponse.json(
-      { error: 'Unable to create Admin / Headmaster user' },
+      { error: 'Unable to create user' },
       { status: 500 }
     );
   }
@@ -279,7 +276,6 @@ export async function PATCH(request) {
       );
     }
 
-    // Edit user details.
     if (body.action === 'update_details') {
       const fullName = String(body.full_name || '').trim();
       const email = String(body.email_id || '').trim().toLowerCase();
@@ -309,40 +305,41 @@ export async function PATCH(request) {
         FROM public.roles
         WHERE tenant_id = ${auth.tenantId}
           AND role_id = ${roleId}
-          AND LOWER(TRIM(role_name)) IN (
-            'admin',
-            'headmaster',
-            'head master',
-            'head_master'
+          AND LOWER(TRIM(role_name)) NOT IN (
+            ${EXCLUDED_ROLES[0]},
+            ${EXCLUDED_ROLES[1]},
+            ${EXCLUDED_ROLES[2]},
+            ${EXCLUDED_ROLES[3]}
           )
         LIMIT 1
       `;
 
       if (selectedRole.length === 0) {
         return NextResponse.json(
-          { error: 'Invalid Admin / Headmaster role' },
+          { error: 'Invalid or restricted role selected' },
           { status: 400 }
         );
       }
-const duplicate = await sql`
-  SELECT u.user_id
-  FROM public.users_masters u
-  WHERE u.tenant_id = ${auth.tenantId}
-    AND u.role_id = ${selectedRole[0].role_id}
-    AND u.user_id <> ${userId}
-    AND (
-      (
-        ${Boolean(email)}
-        AND LOWER(COALESCE(u.email_id, '')) = ${email}
-      )
-      OR (
-        ${Boolean(mobile)}
-        AND COALESCE(u.mobile_no, '') = ${mobile}
-      )
-      OR LOWER(COALESCE(u.login_id, '')) = ${loginId.toLowerCase()}
-    )
-  LIMIT 1
-`;
+
+      const duplicate = await sql`
+        SELECT u.user_id
+        FROM public.users_masters u
+        WHERE u.tenant_id = ${auth.tenantId}
+          AND u.role_id = ${selectedRole[0].role_id}
+          AND u.user_id <> ${userId}
+          AND (
+            (
+              ${Boolean(email)}
+              AND LOWER(COALESCE(u.email_id, '')) = ${email}
+            )
+            OR (
+              ${Boolean(mobile)}
+              AND COALESCE(u.mobile_no, '') = ${mobile}
+            )
+            OR LOWER(COALESCE(u.login_id, '')) = ${loginId.toLowerCase()}
+          )
+        LIMIT 1
+      `;
 
       if (duplicate.length > 0) {
         return NextResponse.json(
@@ -368,11 +365,11 @@ const duplicate = await sql`
             FROM public.roles r
             WHERE r.tenant_id = u.tenant_id
               AND r.role_id = u.role_id
-              AND LOWER(TRIM(r.role_name)) IN (
-                'admin',
-                'headmaster',
-                'head master',
-                'head_master'
+              AND LOWER(TRIM(r.role_name)) NOT IN (
+                ${EXCLUDED_ROLES[0]},
+                ${EXCLUDED_ROLES[1]},
+                ${EXCLUDED_ROLES[2]},
+                ${EXCLUDED_ROLES[3]}
               )
           )
         RETURNING
@@ -387,7 +384,7 @@ const duplicate = await sql`
 
       if (updated.length === 0) {
         return NextResponse.json(
-          { error: 'Admin / Headmaster user not found' },
+          { error: 'User not found' },
           { status: 404 }
         );
       }
@@ -402,7 +399,6 @@ const duplicate = await sql`
       });
     }
 
-    // Activate / Deactivate user.
     if (
       body.action !== 'update_status' ||
       typeof body.is_active !== 'boolean'
@@ -426,11 +422,11 @@ const duplicate = await sql`
           FROM public.roles r
           WHERE r.tenant_id = u.tenant_id
             AND r.role_id = u.role_id
-            AND LOWER(TRIM(r.role_name)) IN (
-              'admin',
-              'headmaster',
-              'head master',
-              'head_master'
+            AND LOWER(TRIM(r.role_name)) NOT IN (
+              ${EXCLUDED_ROLES[0]},
+              ${EXCLUDED_ROLES[1]},
+              ${EXCLUDED_ROLES[2]},
+              ${EXCLUDED_ROLES[3]}
             )
         )
       RETURNING user_id, full_name, is_active
@@ -438,7 +434,7 @@ const duplicate = await sql`
 
     if (updated.length === 0) {
       return NextResponse.json(
-        { error: 'Admin / Headmaster user not found' },
+        { error: 'User not found' },
         { status: 404 }
       );
     }
